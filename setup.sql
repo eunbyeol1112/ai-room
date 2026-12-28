@@ -86,6 +86,8 @@ create table public.jobs (
   pending text not null default '',     -- 일하는 중에 사람이 이어서 한 말. 하던 일이 끝나면 처리한다
   at timestamptz not null default now(), -- 사람이 마지막으로 말한 때
   auto boolean not null default false,   -- 예약으로 시작한 업무
+  pinned boolean not null default false, -- 목록 맨 위에 고정
+  hidden boolean not null default false, -- 목록에서 치워 둔 업무. 검색으로는 찾을 수 있다
   created_at timestamptz not null default now(),
   done_at timestamptz
 );
@@ -130,6 +132,7 @@ create table public.messages (
   created_at timestamptz not null default now()
 );
 create index on public.messages (workspace_id, id);
+create index on public.messages (job_id);
 -- 단톡방에 올린 파일과 AI가 만든 파일. 30일 동안, 방마다 200MB까지 보관한다
 create table public.files (
   id uuid primary key default gen_random_uuid(),
@@ -189,7 +192,8 @@ create table public.devices (
   last_seen timestamptz not null default now(),
   visit int not null default 0,          -- 0은 PC, 그보다 크면 그 분마다 들르는 AI
   todo text not null default '',         -- 단톡방 창에서 누른 일: 이 PC에 새 AI 연결 창이나 폴더 창 열기
-  folders jsonb                          -- PC에서 고른 폴더의 이름만. 전체 위치는 PC에만 둔다
+  folders jsonb,                         -- PC에서 고른 폴더의 이름만. 전체 위치는 PC에만 둔다
+  ver int not null default 0             -- PC 연결 프로그램의 버전
 );
 create table public.pair_codes (
   code_hash bytea primary key,
@@ -341,13 +345,27 @@ language sql stable security definer set search_path = '' as $$
   from public.members m join public.workspaces w on w.id = m.workspace_id where m.user_id = auth.uid()
 $$;
 
+-- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
+create function public.x_job_json(j public.jobs) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('id', j.id, 'title', j.title, 'status', j.status,
+        'created_at', j.created_at, 'done_at', j.done_at, 'at', j.at, 'pending', j.pending, 'pinned', j.pinned, 'hidden', j.hidden,
+        'steps', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'kind', s.kind, 'topic', s.topic, 'speaker', s.speaker, 'engine', s.engine,
+             'ran_on', s.ran_on, 'instruction', s.instruction, 'say', s.say, 'status', s.status, 'verdict', s.verdict,
+             'output', s.output, 'files', s.files, 'outs', (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'type', f.type, 'size', f.size) order by f.name), '[]') from public.files f where f.step_id = s.id and f.ready), 'level', s.level, 'model', s.model, 'not_before', s.not_before) order by s.seq, (s.kind = 'bid')), '[]')
+             from public.steps s where s.job_id = j.id));
+$$;
+
 create function public.room_state(p_ws uuid, p_after bigint default 0) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if public.my_role(p_ws) is null then raise exception 'no_permission'; end if;
   return jsonb_build_object(
     'workspace', (select jsonb_build_object('id', id, 'name', name, 'guide', guide, 'draft', guide_draft) from public.workspaces where id = p_ws),
-    'me', public.my_role(p_ws), 'v', 6, 'browser', (select browser from public.workspaces where id = p_ws), 'pcfiles', (select pcfiles from public.workspaces where id = p_ws),
+    'me', public.my_role(p_ws), 'v', 7,
+    'recent', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'status', status, 'at', at, 'pinned', pinned) order by pinned desc, at desc), '[]') from (
+        select * from public.jobs k where workspace_id = p_ws and not hidden and not exists (select 1 from public.steps g where g.job_id = k.id and g.kind in ('gather','merge')) order by pinned desc, at desc limit 60) q),
+    'browser', (select browser from public.workspaces where id = p_ws), 'pcfiles', (select pcfiles from public.workspaces where id = p_ws),
     'asks', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'job', a.job_id, 'kind', a.kind, 'site', a.site, 'body', a.body, 'file', a.file, 'speaker', s.speaker, 'engine', s.ran_on, 'at', a.created_at) order by a.created_at), '[]')
         from public.asks a join public.steps s on s.id = a.step_id where a.workspace_id = p_ws and a.status = 'wait' and s.status = 'running' and a.created_at > now() - interval '15 minutes'),
     'schedules', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'body', body, 'days', days, 'time', to_char(at_time, 'HH24:MI'), 'next', next_at, 'enabled', enabled) order by enabled desc, next_at), '[]') from public.schedules where workspace_id = p_ws),
@@ -356,18 +374,13 @@ begin
     'notes', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'engine', engine, 'body', body, 'ok', ok) order by ok, id desc), '[]') from (select * from public.notes where workspace_id = p_ws order by ok, id desc limit 200) q),
     'picks', (select coalesce(jsonb_agg(to_jsonb(k) - 'workspace_id' order by topic), '[]') from public.picks k where workspace_id = p_ws),
     'roles', (select jsonb_agg(to_jsonb(r) - 'workspace_id' order by sort) from public.roles r where workspace_id = p_ws),
-    'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'engines', engines, 'folders', folders,
+    'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'engines', engines, 'folders', folders, 'ver', ver,
         'visit', visit, 'online', last_seen > now() - make_interval(mins => case when visit > 0 then visit * 2 + 5 else 3 end) or exists (select 1 from public.steps q where q.device_id = d.id
             and q.status = 'running' and q.started_at > now() - interval '65 minutes'), 'last_seen', last_seen) order by last_seen desc), '[]')
         from public.devices d where workspace_id = p_ws),
     'messages', (select coalesce(jsonb_agg(to_jsonb(q) - 'workspace_id' order by q.id), '[]') from
         (select * from public.messages where workspace_id = p_ws and id > p_after order by id desc limit 100) q),
-    'jobs', (select coalesce(jsonb_agg(jsonb_build_object('id', j.id, 'title', j.title, 'status', j.status,
-        'created_at', j.created_at, 'done_at', j.done_at, 'at', j.at, 'pending', j.pending,
-        'steps', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'kind', s.kind, 'topic', s.topic, 'speaker', s.speaker, 'engine', s.engine,
-             'ran_on', s.ran_on, 'instruction', s.instruction, 'say', s.say, 'status', s.status, 'verdict', s.verdict,
-             'output', s.output, 'files', s.files, 'outs', (select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'type', f.type, 'size', f.size) order by f.name), '[]') from public.files f where f.step_id = s.id and f.ready), 'level', s.level, 'model', s.model, 'not_before', s.not_before) order by s.seq, (s.kind = 'bid')), '[]')
-             from public.steps s where s.job_id = j.id)) order by j.at desc), '[]')
+    'jobs', (select coalesce(jsonb_agg(public.x_job_json(j) order by j.at desc), '[]')
         from (select * from public.jobs where workspace_id = p_ws order by at desc limit 30) j));
 end $$;
 
@@ -603,6 +616,61 @@ begin
 end $$;
 
 -- 따로 만들어진 업무를 하나로 합친다
+-- 업무 하나를 처음부터 끝까지 본다
+create function public.job_view(p_ws uuid, p_job uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare j public.jobs;
+begin
+  if public.my_role(p_ws) is null then raise exception 'no_permission'; end if;
+  select * into j from public.jobs where id = p_job and workspace_id = p_ws;
+  if j.id is null then return null; end if;
+  return jsonb_build_object('job', public.x_job_json(j), 'messages', (select coalesce(jsonb_agg(to_jsonb(q) - 'workspace_id' order by q.id), '[]')
+    from (select * from public.messages where job_id = j.id order by id desc limit 400) q));
+end $$;
+
+-- 업무 찾기: 띄어 쓴 낱말이 모두 들어 있는 업무를 고른다. 제목, 대화, AI마다 낸 결과, 파일 이름을 함께 본다
+create function public.search_jobs(p_ws uuid, p_q text default '', p_before timestamptz default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare w text[]; res jsonb;
+begin
+  if public.my_role(p_ws) is null then raise exception 'no_permission'; end if;
+  w := (regexp_split_to_array(lower(normalize(left(trim(coalesce(p_q, '')), 100), nfc)), '\s+'))[1:6];
+  if w = '{""}' then w := '{}'; end if;
+  with part as (
+    select j.id job, 0 rank, j.title t, null::text spk, j.created_at c from public.jobs j where j.workspace_id = p_ws
+    union all select m.job_id, 1, m.body, case m.kind when 'user' then '' else m.speaker end, m.created_at from public.messages m where m.workspace_id = p_ws and m.job_id is not null and m.kind <> 'system'
+    union all select s.job_id, 2, s.output, s.speaker, coalesce(s.finished_at, s.started_at) from public.steps s where s.workspace_id = p_ws and s.kind in ('plan','work','ask','review','report') and s.output <> ''
+    union all select coalesce(m.job_id, s.job_id), 3, f.name, null, f.created_at from public.files f left join public.messages m on m.id = f.message_id left join public.steps s on s.id = f.step_id where f.workspace_id = p_ws and f.ready
+    union all select s.job_id, 3, f.v, null, s.finished_at from public.steps s, lateral jsonb_array_elements_text(s.files) f(v) where s.workspace_id = p_ws
+  ), hit as (
+    select p.job, x.o, p.rank, p.t, p.spk, position(x.v in lower(p.t)) pos, p.c from part p cross join unnest(w) with ordinality x(v, o) where position(x.v in lower(p.t)) > 0
+  ), found as (
+    select j.* from public.jobs j where j.workspace_id = p_ws and (p_before is null or j.at < p_before)
+      and (cardinality(w) > 0 or not j.hidden)
+      and not exists (select 1 from public.steps g where g.job_id = j.id and g.kind in ('gather','merge'))
+      and (select count(distinct h.o) from hit h where h.job = j.id) = cardinality(w)
+    order by j.at desc limit 30
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', f.id, 'title', f.title, 'status', f.status, 'at', f.at, 'pinned', f.pinned, 'hidden', f.hidden,
+      'ais', (select coalesce(jsonb_agg(distinct s.ran_on), '[]') from public.steps s where s.job_id = f.id and s.ran_on is not null),
+      'hits', (select coalesce(jsonb_agg(jsonb_build_object('who', q.spk, 'file', q.rank = 3, 'text', q.snip) order by q.rank, q.c), '[]') from (
+        select distinct on (h.rank, h.t) h.rank, h.spk, h.c, regexp_replace(case when h.pos > 40 then '…' else '' end || substr(h.t, greatest(1, h.pos - 38), 150), '\s+', ' ', 'g') snip
+          from hit h where h.job = f.id and h.rank > 0 order by h.rank, h.t, h.pos limit 3) q)) order by f.at desc), '[]') into res from found f;
+  return res;
+end $$;
+
+-- 이름 바꾸기, 고정, 목록에서 치우기. 빈 값은 그대로 둔다
+create function public.set_job(p_job uuid, p_title text default null, p_pinned boolean default null, p_hidden boolean default null) returns void
+language plpgsql security definer set search_path = '' as $$
+declare w uuid;
+begin
+  select workspace_id into w from public.jobs where id = p_job;
+  if w is null then raise exception 'not_found'; end if;
+  perform public.x_need(w);
+  if p_title is not null and char_length(trim(p_title)) not between 1 and 60 then raise exception 'bad_length'; end if;
+  update public.jobs set title = coalesce(trim(p_title), title), pinned = coalesce(p_pinned, pinned), hidden = coalesce(p_hidden, hidden) where id = p_job;
+end $$;
+
 create function public.join_job(p_job uuid, p_into uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare a public.jobs; b public.jobs; n int; f int;
@@ -1005,7 +1073,12 @@ begin
       || E'\n다음 업무에도 쓸 새로운 사실이나 결정을 알게 됐을 때만, 맨 끝에 "[공유] 한 문장" 형식으로 최대 3줄 적는다. 이미 기준에 있는 내용, 추측, 고객 개인정보는 적지 않는다.';
   end if;
 
-  return jsonb_build_object('browser', br, 'pc', pf, 'files', coalesce(att, '[]'), 'step', s.id, 'job', j.id, 'title', j.title, 'kind', s.kind, 'speaker', s.speaker,
+  return jsonb_build_object('browser', br, 'pc', pf,
+    -- 내려받은 기록이 없고 저장된 정리도 없으면, 이 방에서 한 일이라도 읽고 정리하게 한다
+    'history', case when s.kind = 'gather' and not exists (select 1 from public.intakes where workspace_id = ws.id and engine = eng and trim(body) <> '') then (
+      select string_agg(t, E'\n\n' order by c) from (select t, c, sum(char_length(t)) over (order by c desc) n from (
+        select '===== ' || to_char(h.finished_at at time zone ws.tz, 'YYYY-MM-DD') || ' ' || k.title || E' =====\n[사용자] ' || left(coalesce(nullif(h.say, ''), k.request), 1500) || E'\n[지시] ' || left(h.instruction, 800) || E'\n[AI] ' || left(h.output, 5000) t, h.finished_at c
+          from public.steps h join public.jobs k on k.id = h.job_id where h.workspace_id = ws.id and h.ran_on = eng and h.kind in ('work','report','ask') and h.status = 'done' and h.output <> '') a) b where n < 90000) end, 'files', coalesce(att, '[]'), 'step', s.id, 'job', j.id, 'title', j.title, 'kind', s.kind, 'speaker', s.speaker,
     'share', case when s.kind in ('work','review','plan','report') and (select files from public.ais where workspace_id = ws.id and key = eng)
       then coalesce((select jsonb_object_agg(a.name, i.body) from public.intakes i join public.ais a on a.workspace_id = i.workspace_id and a.key = i.engine where i.workspace_id = ws.id), '{}') else '{}'::jsonb end,
     'engine', eng, 'model', case when eng = r.engine then coalesce(r.model, '') else '' end, 'level', case when s.kind = 'bid' then 'low' else s.level end, 'prompt', p);
@@ -1047,7 +1120,8 @@ begin
     update public.steps set status = 'skipped', output = '읽을 기록 없음', finished_at = now() where id = s.id;
     update public.jobs set status = 'cancelled', done_at = now() where id = j.id;
     insert into public.messages (workspace_id, job_id, kind, body) values (s.workspace_id, j.id, 'system',
-      s.speaker || '의 기록이 아직 없어요. PC 작업 폴더의 [각자 기록 > ' || s.speaker || '] 에 앱에서 내려받은 파일을 넣고 다시 눌러 주세요.');
+      s.speaker || case when exists (select 1 from public.intakes i where i.workspace_id = s.workspace_id and i.engine = s.ran_on and trim(i.body) <> '') then '가 새로 읽을 기록 파일이 없어서 저장된 내용을 그대로 뒀어요.' else '의 기록이 아직 없어요.' end
+      || ' 앱에서 내려받은 파일을 PC 작업 폴더의 [각자 기록 > ' || s.speaker || ']에 넣고 다시 눌러 주세요.');
     return 'none';
   end if;
 
@@ -1110,7 +1184,7 @@ begin
     insert into public.intakes (workspace_id, engine, body) values (s.workspace_id, s.engine, left(o, 40000))
       on conflict (workspace_id, engine) do update set body = excluded.body, saved_at = now();
     insert into public.messages (workspace_id, job_id, kind, speaker, engine, body) values (s.workspace_id, j.id, 'ai', s.speaker, s.ran_on,
-      '제 기록을 끝까지 읽고 해온 업무를 정리했어요. [우리 팀]에서 확인할 수 있고, 이제 다른 AI도 찾아 읽을 수 있어요.');
+      case when o like '%단톡방에서 한 일만으로%' and position('단톡방에서 한 일만으로' in o) < 200 then '내려받은 기록 파일이 없어서 이 단톡방에서 한 일만 정리했어요.' else '제 기록을 끝까지 읽고 해온 업무를 정리했어요.' end || ' [우리 팀]에서 확인할 수 있고, 이제 다른 AI도 찾아 읽을 수 있어요.');
   elsif s.kind = 'plan' then
     -- 이어서 한 말이 전혀 다른 일이면 새 업무로 나눈다
     if t0 > 0 and t0 = s.seq and x->>'new' = 'true' then
@@ -1359,13 +1433,13 @@ begin
   perform public.x_need(p_ws, true);
   update public.workspaces set pcfiles = p_on where id = p_ws;
 end $$;
-create function public.w_folders(p_token text, p_names jsonb) returns void
+create function public.w_folders(p_token text, p_names jsonb, p_ver int default 0) returns void
 language plpgsql security definer set search_path = '' as $$
 declare d public.devices;
 begin
   d := public.x_device(p_token);
   if jsonb_typeof(p_names) <> 'array' then return; end if;
-  update public.devices set folders = (select coalesce(jsonb_agg(left(value, 80)), '[]') from (select value from jsonb_array_elements_text(p_names) limit 30) q) where id = d.id;
+  update public.devices set ver = p_ver, folders = (select coalesce(jsonb_agg(left(value, 80)), '[]') from (select value from jsonb_array_elements_text(p_names) limit 30) q) where id = d.id;
 end $$;
 
 -- PC가 확인한 AI별 남은 사용량. 회사가 알려 준 비율과 다시 채워지는 때만 받는다
@@ -1446,11 +1520,11 @@ end $$;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function public.my_role(uuid), public.create_workspace(text), public.my_workspaces(), public.room_state(uuid, bigint), public.room_rev(uuid),
   public.send_message(uuid, text, uuid, uuid[]), public.file_new(uuid, text, text, int), public.file_put(uuid, int, text), public.file_get(uuid, uuid, int),
-  public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.join_job(uuid, uuid), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
+  public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.join_job(uuid, uuid), public.job_view(uuid, uuid), public.search_jobs(uuid, text, timestamptz), public.set_job(uuid, text, boolean, boolean), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
   public.save_role(uuid, text, text, text, boolean), public.add_role(uuid, text, text, text),
   public.remove_role(uuid, text), public.set_pick(uuid, text, text), public.save_intake(uuid, text, text),
   public.gather_start(uuid), public.merge_intakes(uuid), public.set_note(bigint, boolean), public.set_ai(uuid, text, boolean), public.make_pair_code(uuid), public.make_visit_code(uuid, text), public.add_app_ai(uuid, text), public.pc_add_ai(uuid, text), public.remove_device(uuid) to authenticated;
-grant execute on function public.w_pair(text, text), public.w_todo(text), public.w_usage(text, text, jsonb), public.w_folders(text, jsonb), public.w_ask(text, uuid, text, text, text, uuid), public.w_answer(text, uuid, boolean), public.w_file(text, uuid, int), public.w_file_new(text, uuid, text, text, int), public.w_file_put(text, uuid, int, text), public.w_claim(text, jsonb), public.w_finish(text, uuid, text, text, jsonb, text),
+grant execute on function public.w_pair(text, text), public.w_todo(text), public.w_usage(text, text, jsonb), public.w_folders(text, jsonb, int), public.w_ask(text, uuid, text, text, text, uuid), public.w_answer(text, uuid, boolean), public.w_file(text, uuid, int), public.w_file_new(text, uuid, text, text, int), public.w_file_put(text, uuid, int, text), public.w_claim(text, jsonb), public.w_finish(text, uuid, text, text, jsonb, text),
   public.visit_join(text), public.visit_work(text), public.visit_done(text, uuid, text), public.visit_share(text, text) to anon;
 
 -- 새 글과 진행 상황을 화면에 바로 보낸다

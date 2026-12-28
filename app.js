@@ -290,12 +290,15 @@ const byName = n => names().find(x => esc(x.n).toLowerCase() === n.toLowerCase()
 const tagged = t => { const r = tagRe(); return r ? esc(t).replace(r, (m, n) => `<mark style="--c:${hue(byName(n))}">${m}</mark>`) : esc(t) }
 // AI가 다른 AI를 부르며 시작한 글은 부른 이름에 색을 넣는다
 const lead = h => { const r = tagRe(); return r ? h.replace(new RegExp('^(\\s*<p>)?' + r.source, 'i'), (m, p, n) => `${p || ''}<mark style="--c:${hue(byName(n))}">@${n}</mark>`) : h }
-let rev = null, pick = [], cur = 0, adding = false
+let rev = null,  pick = [], cur = 0, adding = false
 // 이어서 말하기: 따로 고르지 않으면 한 시간 안에 이야기하던 업무에 이어진다. null이면 새 업무
 let cont
+// 업무 하나만 볼 때: vj는 업무 번호(null이면 전체 대화, 'new'면 새 업무), VJ는 그 업무의 내용
+let vj = null, VJ = null
+const one = () => vj && vj !== 'new'
 const real = j => j.at && !j.steps.some(s => s.kind === 'gather' || s.kind === 'merge')
 const recent = () => S.jobs.find(j => real(j) && j.status !== 'cancelled' && (j.status === 'open' || Date.now() - new Date(j.done_at > j.at ? j.done_at : j.at) < 36e5))
-const thread = () => cont === null ? null : cont ? S.jobs.find(j => j.id === cont) || null : recent() || null
+const thread = () => vj === 'new' ? null : vj ? VJ?.job || { id: vj, title: '', status: '' } : cont === null ? null : cont ? S.jobs.find(j => j.id === cont) || null : recent() || null
 // AI가 브라우저에서 하려는 일을 사람이 허락한다
 const OKS = { open: '사이트 열어 보기', work: '사이트에서 누르고 입력하기', final: '마지막 확인', app: '연결된 앱 쓰기', folder: '컴퓨터 폴더 보기', file: '컴퓨터 파일 바꾸기' }, LAST = k => k === 'final' || k === 'file'
 function asksUI() {
@@ -305,9 +308,56 @@ function asksUI() {
     try { const r = await api.rpc('answer_ask', { p_id: b.dataset.ok || b.dataset.no, p_ok: ok }); toast(r === 'yes' ? '승인했어요. 이어서 할게요' : r === 'no' ? '거절했어요' : '시간이 지났어요. 이어서 말하기로 다시 시켜 주세요') } catch (e) { toast(say(e)); el.querySelectorAll('button').forEach(x => x.disabled = false) } load() }) }
   document.title = (l.length ? '(승인 ' + l.length + ') ' : '') + 'AI 단톡방'
 }
+// 하던 일이 있고 적은 말이 없으면 보내기 자리가 멈추기로 바뀐다
+const stoppable = () => { const t = thread(), ta = $('.box textarea'); return !isDemo && t?.status === 'open' && !ta.value.trim() && !atts.length ? t : null }
+function stopUI() { const b = $('.box .btn'), s = !!stoppable(); b.classList.toggle('halt', s); b.textContent = s ? '멈추기' : '보내기' }
+function openJob(id) { vj = id; const j = S.jobs.find(x => x.id === id); VJ = j ? { job: j, messages: [...msgs.values()].filter(m => m.job_id === id) } : null; cont = undefined; go('chat'); draw(); bottom(); load() }
+function newJob() { vj = 'new'; VJ = null; cont = undefined; go('chat'); draw(); $('.box textarea').focus() }
+const setJob = async (a, ok) => { try { await api.rpc('set_job', { p_job: vj, ...a }); toast(ok); await load() } catch (e) { toast(say(e)) } }
+function rename() {
+  $('dialog')?.remove(); const d = document.createElement('dialog'); d.innerHTML = `<h2>업무 이름 바꾸기</h2><form><label class="field"><span>이름</span><input name="t" maxlength="60" required></label><div class="row"><button type="button" class="btn soft" data-x>닫기</button><button class="btn">바꾸기</button></div></form>`
+  document.body.append(d); const f = $('form', d); f.t.value = VJ.job.title; $('[data-x]', d).onclick = () => d.close(); d.onclose = () => d.remove(); f.onsubmit = e => { e.preventDefault(); const t = f.t.value.trim(); d.close(); if (t) setJob({ p_title: t }, '이름을 바꿨어요') }; d.showModal(); f.t.select()
+}
+// 업무 찾기: 제목, 대화, 결과, 파일 이름에서 찾는다. 아무것도 안 적으면 지난 업무를 차례로 보여 준다
+function find() {
+  if (!S?.recent) return
+  $('dialog')?.remove(); const d = document.createElement('dialog'); d.className = 'find'
+  d.innerHTML = `<div class="fbar"><input type="search" placeholder="업무 제목, 대화, 결과, 파일 이름" aria-label="업무 검색" maxlength="100"><button class="btn soft" data-x>닫기</button></div><div class="fres" aria-live="polite"></div>`
+  document.body.append(d); d.onclose = () => d.remove(); $('[data-x]', d).onclick = () => d.close(); d.onclick = e => { if (e.target === d) d.close() }; d.showModal()
+  const i = $('input', d), o = $('.fres', d); let n = 0, l = [], wait = 0
+  const hi = t => { const w = i.value.trim().split(/\s+/).filter(Boolean).map(x => esc(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); return w.length ? esc(t).replace(new RegExp('(' + w.join('|') + ')', 'gi'), '<mark>$1</mark>') : esc(t) }
+  const run = async more => {
+    const k = ++n, r = await api.rpc('search_jobs', { p_ws: ws, p_q: i.value, ...(more ? { p_before: l[l.length - 1].at } : {}) }).catch(e => (toast(say(e)), null)); if (k !== n || !r) return
+    l = more ? [...l, ...r] : r
+    o.innerHTML = l.length ? l.map(j => `<button type="button" data-j="${j.id}"><b>${hi(j.title)}</b><small>${new Date(j.at).toLocaleDateString('ko-KR', { year: new Date(j.at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric', month: 'long', day: 'numeric' })}${j.ais.length ? ', ' + j.ais.map(a => esc(E[a] || a)).join(', ') : ''}${j.hidden ? ', 치워 둔 업무' : ''}${j.status === 'open' ? ', 진행 중' : ''}</small>${j.hits.map(h => `<span>${h.file ? '파일: ' : h.who ? esc(who(h.who)) + ': ' : ''}${hi(h.text.replace(/[*#|`]+/g, ''))}</span>`).join('')}</button>`).join('') + (r.length === 30 ? '<button type="button" class="btn soft" data-more>더 보기</button>' : '') : `<p class="hint">${i.value.trim() ? '찾는 업무가 없어요. 낱말을 줄이거나 다른 말로 찾아보세요.' : '아직 업무가 없어요.'}</p>`
+    o.querySelectorAll('[data-j]').forEach(b => b.onclick = () => { d.close(); openJob(b.dataset.j) }); const m = $('[data-more]', o); if (m) m.onclick = () => run(true)
+    if (!more) o.scrollTop = 0
+  }
+  i.oninput = () => { clearTimeout(wait); wait = setTimeout(run, 250) }
+  i.onkeydown = e => { if (e.isComposing) return; if (e.key === 'ArrowDown') { e.preventDefault(); $('[data-j]', o)?.focus() } if (e.key === 'Enter') { e.preventDefault(); $('[data-j]', o)?.click() } }
+  o.onkeydown = e => { const b = document.activeElement; if (e.key === 'ArrowDown') { e.preventDefault(); b.nextElementSibling?.focus() } if (e.key === 'ArrowUp') { e.preventDefault(); (b.previousElementSibling || i).focus() } }
+  run(); i.focus()
+}
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && $('.shell') && S?.recent) { e.preventDefault(); find() } })
+// 왼쪽 목록
+function listUI() {
+  const el = $('.shell'); el.classList.toggle('v7', !!S.recent); if (!S.recent) return
+  const day = t => { const a = new Date(t), b = new Date(); a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0); const n = Math.round((b - a) / 864e5); return n <= 0 ? '오늘' : n === 1 ? '어제' : n < 7 ? '지난 7일' : n < 30 ? '지난 30일' : '더 예전' }
+  let g = '', h = ''
+  for (const j of S.recent) { const k = j.pinned ? '고정' : day(j.at); if (k !== g) h += `<h3>${g = k}</h3>`; const hot = S.asks?.some(a => a.job === j.id); h += `<button type="button" data-j="${j.id}" ${tab === 'chat' && vj === j.id ? 'aria-current="true"' : ''} title="${esc(j.title)}">${j.status === 'open' ? `<i class="${hot ? 'hot' : ''}" aria-label="${hot ? '승인 기다림' : '진행 중'}"></i>` : ''}<span>${esc(j.title)}</span></button>` }
+  const c = $('.nav [data-tab=chat]'); if (tab === 'chat') one() ? c.removeAttribute('aria-current') : c.setAttribute('aria-current', 'page')
+  if (put('.recent', h)) $('.recent').querySelectorAll('[data-j]').forEach(b => b.onclick = () => openJob(b.dataset.j))
+}
+function headUI() {
+  const j = VJ?.job; put('.jhead', vj === 'new' ? '<button type="button" class="btn text" data-all>전체 대화</button><b>새 업무</b>' : vj ? `<button type="button" class="btn text" data-all>전체 대화</button><b>${esc(j?.title || '')}</b>${j ? `<span class="row"><button type="button" class="btn text" data-pin>${j.pinned ? '고정 풀기' : '고정'}</button><button type="button" class="btn text" data-ren>이름 바꾸기</button><button type="button" class="btn text" data-hide>${j.hidden ? '목록에 다시 넣기' : '목록에서 치우기'}</button></span>` : ''}` : '')
+  const q = (k, f) => { const b = $(`.jhead [data-${k}]`); if (b) b.onclick = f }
+  q('all', () => { vj = VJ = null; go('chat'); draw(); bottom() }); q('ren', rename); q('pin', () => setJob({ p_pinned: !VJ.job.pinned }, VJ.job.pinned ? '고정을 풀었어요' : '맨 위에 고정했어요'))
+  q('hide', () => setJob({ p_hidden: !VJ.job.hidden }, VJ.job.hidden ? '목록에 다시 넣었어요' : '목록에서 치웠어요. 검색하면 다시 찾을 수 있어요'))
+}
 function threadUI() {
   const t = thread(), r = recent()
-  put('.thread', t ? `<span><b>${esc(t.title)}</b>에 이어서</span><button type="button">새 업무로</button>` : r ? '<span><b>새 업무</b>로 시작</span><button type="button">이어서 하기</button>' : '')
+  if (vj) return put('.thread', ''), stopUI()
+  stopUI(); put('.thread', t ? `<span><b>${esc(t.title)}</b>에 이어서</span><button type="button">새 업무로</button>` : r ? '<span><b>새 업무</b>로 시작</span><button type="button">이어서 하기</button>' : '')
   const b = $('.thread button'); if (b) b.onclick = () => { cont = t ? null : undefined; threadUI(); $('.box textarea').focus() }
 }
 function tagUI() {
@@ -330,14 +380,15 @@ function choose(i) {
 
 // ---------- 방 ----------
 async function enter(id) {
-  ws = id; store.set('ws', id); msgs.clear(); S = null; rev = null; tab = 'home'; code = null; unwatch?.()
+  ws = id; store.set('ws', id); vj = VJ = null; msgs.clear(); S = null; rev = null; tab = 'home'; code = null; unwatch?.()
   app.innerHTML = `<div class="shell">
-  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
-  <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
-  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
+  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div><button type="button" class="side" data-mk><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 업무</button><button type="button" class="side" data-find><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>업무 검색</button>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<div class="recent" role="group" aria-label="최근 업무"></div><a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
+  <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button type="button" class="ic hd" data-find aria-label="업무 검색"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button><button type="button" class="ic hd" data-mk aria-label="새 업무"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
+  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="jhead"></div><div class="log" tabindex="0"><div></div></div>
     <div class="asks"></div><form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
-  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab))
+  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'chat') vj = VJ = null; go(b.dataset.tab); if (S) draw(); if (b.dataset.tab === 'chat') bottom() })
+  app.querySelectorAll('[data-find]').forEach(b => b.onclick = find); app.querySelectorAll('[data-mk]').forEach(b => b.onclick = newJob)
   if ($('.getapp')) { $('[data-app]').onclick = install; $('[data-noapp]').onclick = () => { store.set('noapp', '1'); $('.getapp').remove(); seats() } }
   const ta = $('.box textarea'), f = $('.say'); atts = []
   if (!isDemo) {
@@ -346,7 +397,8 @@ async function enter(id) {
     ta.onpaste = e => { const l = [...(e.clipboardData?.files || [])]; if (l.length) { e.preventDefault(); attach(l) } }
     const c = $('.pane.chat'); c.ondragover = e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); c.classList.add('drop') } }; c.ondragleave = e => { if (!c.contains(e.relatedTarget)) c.classList.remove('drop') }; c.ondrop = e => { e.preventDefault(); c.classList.remove('drop'); attach([...e.dataTransfer.files]) }
   }
-  const fit = () => { ta.style.height = '46px'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px'; tagUI() }
+  const fit = () => { ta.style.height = '46px'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px'; tagUI(); if (S) stopUI() }
+  $('.box .btn').onclick = async e => { const t = stoppable(); if (!t) return; e.preventDefault(); const b = e.currentTarget; b.disabled = true; try { await api.rpc('cancel_job', { p_job: t.id }); toast('멈췄어요'); await load() } catch (x) { toast(say(x)) } finally { b.disabled = false } }
   ta.oninput = fit
   ta.onscroll = () => { $('.mirror').scrollTop = ta.scrollTop }; ta.onclick = ta.onfocus = tagUI; ta.onblur = () => { $('.picks').hidden = true }
   ta.onkeydown = e => {
@@ -359,7 +411,7 @@ async function enter(id) {
   f.onsubmit = async e => {
     e.preventDefault(); const t = ta.value.trim(), b = $('.box .btn'); if (!t && !atts.length || b.disabled) return
     b.disabled = true
-    try { await Promise.all(atts.map(a => a.job)); const l = atts.filter(a => a.ok).map(a => a.id); if (!t && !l.length) return; const c = thread(); await api.rpc('send_message', { p_ws: ws, p_body: t, ...(c ? { p_job: c.id } : {}), ...(l.length ? { p_files: l } : {}) }); cont = undefined; atts = []; attUI(); ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
+    try { await Promise.all(atts.map(a => a.job)); const l = atts.filter(a => a.ok).map(a => a.id); if (!t && !l.length) return; const c = thread(), nid = await api.rpc('send_message', { p_ws: ws, p_body: t, ...(c ? { p_job: c.id } : {}), ...(l.length ? { p_files: l } : {}) }); cont = undefined; if (vj === 'new' && nid) { vj = nid; VJ = null } atts = []; attUI(); ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
   }
   go('home'); await load(); seats(); team()
   unwatch = api.watch(ws, () => load())
@@ -368,7 +420,7 @@ function go(t) {
   tab = t; const wide = matchMedia('(min-width:1000px)').matches
   app.querySelectorAll('.nav [data-tab]').forEach(b => b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'))
   for (const k of ['home', 'chat', 'jobs', 'team']) $('.pane.' + k).classList.toggle('show', k === t)
-  $('.body').classList.toggle('two', wide && t === 'chat'); if (t === 'team') team()
+  $('.body').classList.toggle('two', wide && t === 'chat' && vj !== 'new'); if (t === 'team') team()
   if (t === 'home') seats(); if (t === 'chat') bottom()
 }
 // 메인: 몇 명이든 한 화면에 다 들어가는 가장 큰 크기로 앉힌다
@@ -383,12 +435,22 @@ function usageList() {
     const no = S.devices.filter(d => d.engines.includes(a.key)).every(d => d.visit) ? '앱으로 들르는 AI는 남은 양을 알 수 없어요. 그 앱에서 확인해 주세요.' : a.key === 'claude' || a.key === 'gpt' ? '다음에 일하고 나면 표시돼요.' : '남은 양을 알려 주지 않는 AI예요.'
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
+// 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
+const PC_V = 8, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s]]
+const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
+const oldPc = () => S.devices.filter(d => !d.visit && (d.ver || 0) < PC_V)
+function updUI() {
+  if (isDemo || S.me !== 'admin') return ''
+  const db = oldDb(), pc = db.length ? [] : oldPc(), ref = (cfg.url.match(/\/\/([a-z0-9]{20})\./) || [])[1]
+  return !db.length && !pc.length ? '' : `<section class="first upd"><h2>업데이트가 있어요</h2>${db.length ? `<p class="hint">새 기능을 쓰려면 내 저장소도 한 번 업데이트해야 해요. 대화와 자료는 그대로 남아요.</p><ol class="how"><li>[업데이트 글 복사]를 눌러요.</li><li><a href="https://supabase.com/dashboard/project/${esc(ref || '_')}/sql/new" target="_blank" rel="noopener">내 저장소의 SQL 편집기</a>를 열어 붙여 넣고 Run을 눌러요. 확인 창이 뜨면 Run query를 눌러요.</li><li>이 화면을 새로 고쳐요. 이미 업데이트한 뒤에는 다시 실행하지 마세요.</li></ol><div class="row"><button class="btn" data-udb>업데이트 글 복사</button></div>`
+    : pc.map(d => `<div class="dev"><div><b>${esc(d.name)}의 PC 연결 프로그램</b><span>${d.ver ? d.online ? '누르면 PC가 새 버전을 받아 저절로 다시 켜져요. 하던 일이 있으면 끝난 뒤에 해요.' : 'PC를 켜면 업데이트할 수 있어요.' : '설치 파일을 새로 받아, 압축 안의 파일을 전에 쓰던 폴더에 덮어쓰면 저절로 다시 켜져요. 다음부터는 버튼 한 번으로 돼요.'}</span></div>${d.ver ? `<button class="btn" data-upc ${d.online ? '' : 'disabled'}>업데이트</button>` : '<button class="btn soft" data-uzw>윈도우</button><button class="btn soft" data-uzm>맥</button>'}</div>`).join('')}</section>`
+}
 function nextStep() {
   const el = $('.next'); if (!el || !S || isDemo) return
   const pcs = S.devices.filter(d => !d.visit), eng = S.devices.some(d => d.engines.length), me = S.me === 'admin'
-  const t = !me ? '' : !pcs.length ? ['1단계: AI가 일할 PC를 연결해요', 'PC 연결하기'] : !eng ? ['2단계: 쓰는 AI를 연결해요', 'AI 연결하기'] : !Object.keys(S.intakes).length ? ['3단계: AI가 알던 업무를 모아 주면 바로 이어서 일해요', '업무 정보 모으기'] : ''
+  const t = !me ? '' : oldDb().length || oldPc().length ? ['새 기능이 나왔어요. 한 번 업데이트하면 쓸 수 있어요', '업데이트하기', 1] : !pcs.length ? ['1단계: AI가 일할 PC를 연결해요', 'PC 연결하기'] : !eng ? ['2단계: 쓰는 AI를 연결해요', 'AI 연결하기'] : !Object.keys(S.intakes).length ? ['3단계: AI가 알던 업무를 모아 주면 바로 이어서 일해요', '업무 정보 모으기'] : ''
   el.innerHTML = t ? `<span>${t[0]}</span><button class="btn">${t[1]}</button>` : ''
-  if (t) $('.btn', el).onclick = () => { adding = pcs.length && !eng; gatherOpen = pcs.length > 0 && eng; go('team'); const q = adding ? '[data-na]' : gatherOpen ? '[data-ga]' : '[data-pc]'; $('.team ' + q)?.scrollIntoView({ block: 'center' }) }
+  if (t) $('.btn', el).onclick = () => { if (t[2]) { go('team'); return $('.team').scrollTop = 0 } adding = pcs.length && !eng; gatherOpen = pcs.length > 0 && eng; go('team'); const q = adding ? '[data-na]' : gatherOpen ? '[data-ga]' : '[data-pc]'; $('.team ' + q)?.scrollIntoView({ block: 'center' }) }
 }
 function seats() {
   const c = $('.crew'), n = c?.querySelectorAll('.mate').length; if (!n || !c.clientWidth) return
@@ -397,15 +459,17 @@ function seats() {
   c.style.setProperty('--s', Math.floor(best.s) + 'px'); c.style.setProperty('--k', best.k); c.classList.toggle('mini', best.s < 104); c.classList.toggle('noq', H / Math.ceil(n / best.k) < 190)
 }
 addEventListener('resize', () => { if ($('.shell')) { go2(); if (tab === 'home') seats() } })
-const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat')
+const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat' && vj !== 'new')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
 async function load() {
   if (busy) { again = true; return }
   busy = true; clearTimeout(timer); const id = ws
   try {
     let r = null; if (!isDemo) try { r = await api.rpc('room_rev', { p_ws: id }) } catch (e) { if (/JWT|fetch/.test(e?.message || '')) throw e }
-    if (r && r === rev && S && id === ws) { if ($('.shell')) draw(); return }
+    const want = one() ? vj : null, view = async () => { if (!want || isDemo) return; const v = await api.rpc('job_view', { p_ws: id, p_job: want }); if (vj === want) { VJ = v; if (!v) vj = null } }
+    if (r && r === rev && S && id === ws) { if (want && !(VJ?.job?.id === want && VJ.full)) { await view(); if (VJ) VJ.full = 1 } if ($('.shell')) draw(); return }
     const s = await api.rpc('room_state', { p_ws: id, p_after: Math.max(0, ...msgs.keys()) })
+    await view(); if (VJ) VJ.full = 1
     if (id === ws && $('.shell')) { S = s; rev = r; for (const m of s.messages) msgs.set(m.id, m); draw() }
   } catch (e) { if ((e?.message || '').includes('JWT')) return start(); $('.pc span') && ($('.pc span').textContent = '다시 연결 중') } finally {
     busy = false; if (again) { again = false; setTimeout(load) } else timer = setTimeout(load, document.hidden ? 30000 : S?.jobs.some(j => j.status === 'open') ? 4000 : 12000)
@@ -435,26 +499,29 @@ function draw() {
     return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small>${use(e)}</button>` }).join('')}</div>`)) seats()
   put('.chips', (isDemo ? '' : '<button type="button" data-at="모두">@모두</button>') + S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
   app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (tab !== 'chat') go('chat'); if (!t.value.includes(a)) t.value = a + t.value; t.focus(); t.oninput() })
+  listUI(); headUI(); go2()
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
   let day = '', h = ''; const last = {}
   for (const m of msgs.values()) if (m.kind === 'ai') last[m.job_id] = Math.max(last[m.job_id] || 0, m.id)
-  for (const m of [...msgs.values()].sort((a, b) => a.id - b.id)) {
+  if (vj === 'new') h = '<div class="hello"><h2>무엇을 맡길까요?</h2><p>할 일을 적으면 팀장이 알맞은 AI에게 나눠 줘요. @로 직접 부를 수도 있어요.</p></div>'
+  for (const m of vj === 'new' ? [] : vj ? VJ?.messages || [] : [...msgs.values()].sort((a, b) => a.id - b.id)) {
     const d = new Date(m.created_at), dd = d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }), tm = d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
     if (dd !== day) { h += `<p class="day">${dd}</p>`; day = dd }
     if (m.kind === 'system') { h += `<p class="note">${esc(m.body)}</p>`; continue }
     if (m.kind === 'user') { h += `<div class="msg me">${m.files?.length ? filesUI(m.files) : ''}<div class="bub">${tagged(m.body)}</div><time>${m.speaker === '예약' ? '예약, ' : ''}${tm}</time></div>`; continue }
-    const j = S.jobs.find(j => j.id === m.job_id), many = j && j.steps.length > 1 && m.id === last[j.id]
-    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${lead(md(m.body))}</div>${filesUI(m.files)}${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
+    const j = S.jobs.find(j => j.id === m.job_id), many = !vj && j && j.steps.length > 1 && m.id === last[j.id]
+    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${lead(md(m.body))}</div>${filesUI(m.files)}${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}<button type="button" class="cp" data-cpm="${m.id}">복사</button></time></div>`
   }
-  if (put('.log>div', h)) { wireFiles($('.log')); if (near) bottom() }
+  if (put('.log>div', h)) { wireFiles($('.log')); if (near) bottom(); l.querySelectorAll('[data-cpm]').forEach(b => b.onclick = () => copy((VJ?.messages || []).concat([...msgs.values()]).find(m => m.id === +b.dataset.cpm).body, '복사했어요')) }
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
   asksUI(); threadUI(); jobs()
-  if (tab === 'team' && !$('.team').contains(document.activeElement)) team()
+  if (tab === 'team' && !($('.team').contains(document.activeElement) && document.activeElement.matches('input,textarea,select,summary'))) team()
 }
 const pretty = m => m.replace(/^gpt-/, 'GPT-').replace(/^(muse)-(\w+)-/, 'Muse $2 ').replace(/^claude-/, '').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/ ([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/^[a-z]/, c => c.toUpperCase())
 const KIND = { plan: '업무 나누기', bid: '담당 정하기', work: '작업', ask: '도와주기', review: '확인', report: '최종 보고', merge: '정보 합치기', gather: '기록 정리' }
 const prevJob = j => real(j) && S.jobs.filter(k => real(k) && k.id !== j.id && k.created_at < j.created_at).sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0]
 function jobs() {
+  const solo = tab === 'chat' && one(), list = solo ? (VJ ? [VJ.job] : []) : S.jobs.filter(j => !j.hidden || j.status === 'open')
   const line = s => {
     const st = s.status === 'queued' ? (new Date(s.not_before) > new Date() ? new Date(s.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 이어서' : '대기') : s.status === 'running' ? '진행 중' : s.status === 'failed' ? '멈춤' : s.status === 'skipped' ? '하지 않음' : s.verdict === 'return' ? '고쳐 달라고 돌려보냄' : s.verdict === 'pass' ? '통과' : '완료'
     const eng = s.ran_on || s.engine, swap = s.ran_on && s.ran_on !== s.engine && s.speaker !== '검수' ? ` (${esc(E[s.engine])} 대신)` : ''
@@ -468,13 +535,14 @@ function jobs() {
     return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (s.topic === '의견' ? '의견' : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online && !d.visit)
-  if (!put('.jobs', `<div class="wrap"><h2>업무</h2>${plansUI()}${wait ? '<p class="empty">PC가 꺼져 있어서 PC에서 하는 일은 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${S.jobs.length ? S.jobs.map(j => `<article class="job" id="j${j.id}"><header><h3>${esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
-  <ol class="flow">${j.steps.map(line).join('')}${j.pending ? `<li class="said"><p>${esc(j.pending)}</p><span>하던 일이 끝나면 이어서 해요</span></li>` : ''}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : real(j) ? `<div class="row"><button class="btn soft" data-cont="${j.id}">이어서 말하기</button>${prevJob(j) ? `<button class="btn soft" data-join="${j.id}">앞 업무에 합치기</button>` : ''}</div>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
+  if (!put('.jobs', `<div class="wrap"><h2>${solo ? '진행 과정' : '업무'}</h2>${solo ? '' : `${S.recent ? '<button type="button" class="btn soft finder" data-find1>업무 검색</button>' : ''}${plansUI()}`}${wait ? '<p class="empty">PC가 꺼져 있어서 PC에서 하는 일은 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${list.length ? list.map(j => `<article class="job" id="j${j.id}"><header><h3>${S.recent && !solo ? `<button type="button" data-open="${j.id}">${esc(j.title)}</button>` : esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
+  <ol class="flow">${j.steps.map(line).join('')}${j.pending ? `<li class="said"><p>${esc(j.pending)}</p><span>하던 일이 끝나면 이어서 해요</span></li>` : ''}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : real(j) && !solo ? `<div class="row"><button class="btn soft" data-cont="${j.id}">이어서 말하기</button>${prevJob(j) ? `<button class="btn soft" data-join="${j.id}">앞 업무에 합치기</button>` : ''}</div>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
+  $('.jobs').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openJob(b.dataset.open)); const f1 = $('.jobs [data-find1]'); if (f1) f1.onclick = find
   wireFiles($('.jobs')); const pb = $('.jobs [data-plan]'); if (pb) pb.onclick = () => plan()
   $('.jobs').querySelectorAll('[data-sw1]').forEach(b => b.onclick = async () => { try { await api.rpc('set_schedule', { p_id: b.dataset.sw1, p_enabled: !b.dataset.on }); await load() } catch (e) { toast(say(e)) } })
   $('.jobs').querySelectorAll('[data-rm1]').forEach(b => b.onclick = async () => { try { await api.rpc('remove_schedule', { p_id: b.dataset.rm1 }); await load(); toast('예약을 지웠어요') } catch (e) { toast(say(e)) } })
   $('.jobs').querySelectorAll('details').forEach(d => d.ontoggle = () => opened[d.open ? 'add' : 'delete'](d.dataset.s))
-  $('.jobs').querySelectorAll('[data-cont]').forEach(b => b.onclick = () => { cont = b.dataset.cont; go('chat'); threadUI(); $('.box textarea').focus() })
+  $('.jobs').querySelectorAll('[data-cont]').forEach(b => b.onclick = () => { if (S.recent) { openJob(b.dataset.cont); return $('.box textarea').focus() } cont = b.dataset.cont; go('chat'); threadUI(); $('.box textarea').focus() })
   $('.jobs').querySelectorAll('[data-join]').forEach(b => b.onclick = async () => { const p = prevJob(S.jobs.find(j => j.id === b.dataset.join)); b.disabled = true; try { await api.rpc('join_job', { p_job: b.dataset.join, p_into: p.id }); toast('‘' + p.title + '’ 업무로 합쳤어요'); load() } catch (e) { toast(say(e)); b.disabled = false } })
   $('.jobs').querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => { b.disabled = true; try { await api.rpc('cancel_job', { p_job: b.dataset.stop }); load() } catch (e) { toast(say(e)); b.disabled = false } })
 }
@@ -529,6 +597,12 @@ const ASK = `너는 나와 오래 일한 담당자야. 네가 해온 업무를 �
 - 실제 기록에 있는 것만 써. 네가 제안만 한 것과 내가 정한 것을 구분해.
 - 비밀번호, 계좌와 카드, 고객 개인정보, 사생활, 예전 회사 일은 빼.`
 let gatherOpen = null
+// 버튼 바로 아래에 AI마다 어디까지 했는지 보여 준다
+const gatherState = () => {
+  const l = S.ais.filter(a => a.enabled).map(a => { const s = S.jobs.flatMap(j => j.steps.map(s => ({ ...s, at: j.done_at || j.created_at }))).filter(s => s.kind === 'gather' && s.engine === a.key).sort((x, y) => x.at < y.at ? 1 : -1)[0]; return s && { a, s } }).filter(Boolean)
+  const t = ({ s }) => s.status === 'queued' ? s.output || '차례를 기다리고 있어요' : s.status === 'running' ? (s.output ? s.output + ', ' : '') + '읽는 중이에요' : s.status === 'done' ? '정리했어요. 아래 내용을 확인해 주세요' : s.status === 'skipped' ? (S.intakes[s.engine] ? '새로 읽을 기록 파일이 없어서 저장된 내용을 그대로 뒀어요' : '읽을 기록이 없어요. 기록 폴더에 내려받은 파일을 넣고 다시 눌러 주세요') : '멈췄어요. 다시 눌러 주세요'
+  return l.length ? `<ul class="gst" aria-live="polite">${l.map(x => `<li class="${x.s.status}">${face(x.a.key, x.s.status === 'running' ? 'work' : '')}<div><b>${esc(x.a.name)}</b><span>${esc(t(x))}</span></div><small>${new Date(x.s.at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}</small></li>`).join('')}</ul>` : ''
+}
 function gather(ad) {
   if (!ad) return ''
   const n = Object.keys(S.intakes).length, run = S.jobs.some(j => j.status === 'open' && j.steps.some(s => s.kind === 'merge')), d = S.workspace.draft
@@ -536,8 +610,9 @@ function gather(ad) {
   const open = gatherOpen ?? !S.workspace.guide
   const ing = S.jobs.some(j => j.status === 'open' && j.steps.some(s => s.kind === 'gather'))
   return `<details class="first" data-ga ${open ? 'open' : ''}><summary><h2>업무 정보 모으기</h2></summary><p class="hint">AI마다 해온 업무와 알고 있는 내용이 달라요. 각 AI가 자기 기록을 끝까지 읽고 직접 정리하면, 서로 찾아 읽고 이어서 일할 수 있어요.</p>
-  <ol class="how"><li>AI 앱의 설정에서 내 데이터를 내려받아요.</li><li>PC 작업 폴더의 [각자 기록]에서 그 AI 이름 폴더에 받은 파일을 그대로 넣어요.</li><li>아래 버튼을 눌러요. 기록이 많으면 오래 걸리고, 한도가 차면 쉬었다가 이어서 해요.</li></ol>
-  <div class="row"><button class="btn" data-gs ${ing ? 'disabled' : ''}>${ing ? '각자 정리하는 중' : 'AI들에게 정리 맡기기'}</button></div>
+  <ol class="how"><li>AI 앱의 설정에서 내 데이터를 내려받아요.</li><li>PC 작업 폴더의 [각자 기록]에서 그 AI 이름 폴더에 받은 파일을 그대로 넣어요.</li><li>아래 버튼을 눌러요. 기록이 많으면 오래 걸리고, 한도가 차면 쉬었다가 이어서 해요. 파일을 안 넣으면 이 단톡방에서 한 일만으로 정리해요.</li></ol>
+  <div class="row"><button class="btn" data-gs ${ing ? 'disabled' : ''}>${ing ? '각자 정리하는 중' : 'AI들에게 정리 맡기기'}</button>${S.devices.some(d => !d.visit && d.online && d.folders) ? '<button class="btn soft" data-rec>PC에서 기록 폴더 열기</button>' : ''}</div>
+  ${isDemo ? '' : gatherState()}
   <p class="hint">PC 없이 하려면 앱에 아래 질문을 보내고 받은 답을 붙여 넣으세요. 앱이 떠올린 내용만 담겨서 빠지는 일이 있을 수 있어요.</p>
   <div class="row"><button class="btn soft" data-cp>질문 복사하기</button></div>
   ${S.ais.filter(a => a.enabled).map(a => `<label class="field"><span>${esc(a.name)}가 아는 업무 ${S.intakes[a.key] ? '<small>저장됨</small>' : ''}</span><textarea data-in="${esc(a.key)}" maxlength="40000" style="min-height:84px" placeholder="정리가 끝나면 여기에 들어와요. 직접 붙여 넣어도 돼요">${esc(S.intakes[a.key] || '')}</textarea></label>`).join('')}
@@ -546,7 +621,7 @@ function gather(ad) {
 function team() {
   if (!S) return
   const ad = S.me === 'admin', dis = ad ? '' : 'disabled'
-  $('.team').innerHTML = `<div class="wrap">${S.devices.length ? gather(ad) : ''}<h2>연결</h2>
+  $('.team').innerHTML = `<div class="wrap">${updUI()}${S.devices.length ? gather(ad) : ''}<h2>연결</h2>
   ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
   ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
   ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) || MAC ? 'soft' : ''}" data-pc>윈도우에 설치</button><button class="btn ${S.devices.some(d => !d.visit) || !MAC ? 'soft' : ''}" data-mac>맥에 설치</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}일할 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 막히면 <a href="guide.html#pc" target="_blank" rel="noopener">가이드북</a>을 보세요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
@@ -583,8 +658,12 @@ function team() {
     $('[data-cp]', T).onclick = async () => { try { await navigator.clipboard.writeText(ASK); toast('질문을 복사했어요. AI 앱에 붙여 넣으세요') } catch { const t = document.createElement('textarea'); t.value = ASK; t.style.minHeight = '260px'; t.readOnly = true; t.className = 'manual'; if (!$('.manual', ga)) $('[data-cp]', T).parentNode.after(t); $('.manual', ga).select(); toast('아래 질문을 직접 복사해 주세요') } }
     ga.querySelectorAll('[data-in]').forEach(x => x.onchange = async () => { try { await api.rpc('save_intake', { p_ws: ws, p_engine: x.dataset.in, p_body: x.value }); S.intakes[x.dataset.in] = x.value; $('[data-mg]', T).disabled = false; toast('저장했어요') } catch (e) { toast(say(e)) } })
     $('[data-gs]', T).onclick = act(() => api.rpc('gather_start', { p_ws: ws }).then(() => setTimeout(team, 300)), 'AI들이 자기 기록을 읽기 시작해요')
+    const rc = $('[data-rec]', T); if (rc) rc.onclick = act(async () => { const pc = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'record' }); toast(pc + '에 기록 폴더가 곧 열려요') })
     $('[data-mg]', T).onclick = act(() => api.rpc('merge_intakes', { p_ws: ws }).then(() => setTimeout(team, 300)), '팀장에게 맡겼어요')
   }
+  const ud = $('[data-udb]', T); if (ud) ud.onclick = act(async () => { const l = await Promise.all(oldDb().map(async n => { const r = await fetch('db/' + n + '.sql', { cache: 'no-cache' }); if (!r.ok) throw 0; return r.text() })); await copy(l.join('\n'), '업데이트 글을 복사했어요. SQL 편집기에 붙여 넣으세요') })
+  T.querySelectorAll('[data-upc]').forEach(x => x.onclick = act(async () => { const n = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'update' }); toast(n + '이 새 버전을 받아요. 1분쯤 걸려요') }))
+  T.querySelectorAll('[data-uzw],[data-uzm]').forEach(x => x.onclick = act(() => pcFile('uzm' in x.dataset), '받았어요. 압축 안의 파일을 전에 쓰던 폴더에 덮어쓰세요'))
   const dr = $('[data-dr]', T); if (dr) dr.onsubmit = async e => { e.preventDefault(); try { await api.rpc('save_workspace', { p_ws: ws, p_name: S.workspace.name, p_guide: dr.g.value }); gatherOpen = false; toast('저장했어요. 이제 이 기준으로 일해요'); await load(); team() } catch (x) { toast(say(x)) } }
   T.querySelectorAll('[data-ok],[data-no]').forEach(x => x.onclick = act(b => api.rpc('set_note', { p_id: +(b.dataset.ok || b.dataset.no), p_keep: !!b.dataset.ok }).then(() => setTimeout(team, 300)), x.dataset.ok ? '이제 모든 AI가 읽어요' : '지웠어요'))
   T.querySelectorAll('[data-pk]').forEach(x => x.onchange = act(b => api.rpc('set_pick', { p_ws: ws, p_topic: b.dataset.pk, p_engine: b.value }), '담당을 바꿨어요'))
