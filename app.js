@@ -37,7 +37,7 @@ function findServer() {
 
 // ---------- 서버 ----------
 let sb = null
-const MSG = { closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
+const MSG = { busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
   invalid_credentials: '이메일이나 비밀번호가 맞지 않아요.', user_already_exists: '이미 가입한 이메일이에요. 로그인해 주세요.', email_not_confirmed: '메일로 받은 확인 링크를 먼저 눌러 주세요.', weak_password: '비밀번호를 8자 이상으로 정해 주세요.' }
 const say = e => MSG[e?.code] || Object.entries(MSG).find(([k]) => (e?.message || '').includes(k))?.[1] || '연결이 불안정해요. 잠시 뒤 다시 시도해 주세요.'
 const api = isDemo ? window.AIROOM_MOCK : {
@@ -62,7 +62,9 @@ function seat(k) {
 }
 const ink = k => INK[seat(k)]
 const at = (k, mode) => `background-position:${seat(k) / (INK.length - 1) * 100}% ${(mode === 'off' ? 2 : mode === 'work' ? 1 : 0) * 50}%`
-const doll = (k, mode = '') => `<i class="doll ${mode}" style="${at(k, mode)}"></i>`
+// 회사 로고가 있는 그림은 그 그림을 넣은 방에서만 쓰고, 다른 방에서는 역할 표시가 있는 그림을 쓴다
+const mine = () => !isDemo && !!window.AIROOM_OLD && cfg.url === window.AIROOM_OLD.url
+const doll = (k, mode = '') => `<i class="doll ${mode} ${mine() ? 'logo' : ''}" style="${at(k, mode)}"></i>`
 const face = (k, mode = '') => `<span class="face ${mode}" style="--c:${ink(k)}" aria-hidden="true">${doll(k, mode)}</span>`
 
 // ---------- 글 표시: 전부 이스케이프한 뒤 간단한 서식만 ----------
@@ -179,23 +181,57 @@ async function start() {
   } catch (e) { login('in', say(e)) }
 }
 
+// ---------- 내 방 정보가 든 PC 설치 파일 ----------
+// 받은 압축 파일에 저장소 주소와 한 번 쓰는 코드를 넣어서, PC에서 아무것도 입력하지 않게 한다
+function crc(b) { let c, r = -1; for (const x of b) { c = (r ^ x) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xEDB88320 : c >>> 1; r = r >>> 8 ^ c } return (r ^ -1) >>> 0 }
+function zipAdd(z, files) {
+  const v = new DataView(z.buffer); let e = z.length - 22; while (v.getUint32(e, true) !== 0x06054b50) e--
+  let n = v.getUint16(e + 10, true); const cs = v.getUint32(e + 12, true), co = v.getUint32(e + 16, true), body = [z.slice(0, co)], dir = [z.slice(co, co + cs)]; let at = co, dl = cs
+  for (const [name, text] of files) {
+    const nm = new TextEncoder().encode(name), d = new TextEncoder().encode(text), c = crc(d), h = new Uint8Array(30 + nm.length), q = new DataView(h.buffer), k = new Uint8Array(46 + nm.length), w = new DataView(k.buffer)
+    q.setUint32(0, 0x04034b50, true); w.setUint32(0, 0x02014b50, true); w.setUint16(4, 20, true)
+    for (const [x, o] of [[q, 4], [w, 6]]) { x.setUint16(o, 20, true); x.setUint16(o + 2, 0x800, true); x.setUint16(o + 8, 0x21, true); x.setUint32(o + 10, c, true); x.setUint32(o + 14, d.length, true); x.setUint32(o + 18, d.length, true); x.setUint16(o + 22, nm.length, true) }
+    w.setUint32(42, at, true); h.set(nm, 30); k.set(nm, 46); body.push(h, d); dir.push(k); at += h.length + d.length; dl += k.length; n++
+  }
+  const t = new Uint8Array(22), q = new DataView(t.buffer); q.setUint32(0, 0x06054b50, true); q.setUint16(8, n, true); q.setUint16(10, n, true); q.setUint32(12, dl, true); q.setUint32(16, at, true)
+  return new Blob([...body, ...dir, t], { type: 'application/zip' })
+}
+async function pcFile() {
+  const c = await api.rpc('make_pair_code', { p_ws: ws }), r = await fetch('pc.zip'); if (!r.ok) throw new Error('pc.zip')
+  const b = zipAdd(new Uint8Array(await r.arrayBuffer()), [['AI단톡방/server.json', JSON.stringify({ url: cfg.url, key: cfg.key })], ['AI단톡방/setup.json', JSON.stringify({ code: c, work: '' })]])
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'AI단톡방 PC연결.zip'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+}
+
 // ---------- 태그 ----------
 // 서버와 같은 규칙: 긴 이름부터 찾는다
-const names = () => S ? [...S.roles.filter(r => r.enabled).map(r => ({ n: r.name, e: r.engine, role: true })), ...S.ais.filter(a => a.enabled).map(a => ({ n: a.name, e: a.key }))].sort((a, b) => b.n.length - a.n.length) : []
+const names = () => S ? [...S.roles.filter(r => r.enabled).map(r => ({ n: r.name, e: r.engine, role: true })), ...S.ais.filter(a => a.enabled).map(a => ({ n: a.name, e: a.key })), ...(isDemo ? [] : [{ n: '모두', all: true }])].sort((a, b) => b.n.length - a.n.length) : []
 const tagRe = () => { const l = names(); return l.length ? new RegExp('@(' + l.map(x => esc(x.n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi') : null }
+const hue = x => x.all ? 'var(--go)' : ink(x.e)
 const byName = n => names().find(x => esc(x.n).toLowerCase() === n.toLowerCase())
-const tagged = t => { const r = tagRe(); return r ? esc(t).replace(r, (m, n) => `<mark style="--c:${ink(byName(n).e)}">${m}</mark>`) : esc(t) }
-let pick = [], cur = 0
+const tagged = t => { const r = tagRe(); return r ? esc(t).replace(r, (m, n) => `<mark style="--c:${hue(byName(n))}">${m}</mark>`) : esc(t) }
+// AI가 다른 AI를 부르며 시작한 글은 부른 이름에 색을 넣는다
+const lead = h => { const r = tagRe(); return r ? h.replace(new RegExp('^(\\s*<p>)?' + r.source, 'i'), (m, p, n) => `${p || ''}<mark style="--c:${hue(byName(n))}">@${n}</mark>`) : h }
+let pick = [], cur = 0, adding = false
+// 이어서 말하기: 따로 고르지 않으면 한 시간 안에 이야기하던 업무에 이어진다. null이면 새 업무
+let cont
+const real = j => j.at && !j.steps.some(s => s.kind === 'gather' || s.kind === 'merge')
+const recent = () => S.jobs.find(j => real(j) && j.status !== 'cancelled' && (j.status === 'open' || Date.now() - new Date(j.done_at > j.at ? j.done_at : j.at) < 36e5))
+const thread = () => cont === null ? null : cont ? S.jobs.find(j => j.id === cont) || null : recent() || null
+function threadUI() {
+  const t = thread(), r = recent()
+  put('.thread', t ? `<span><b>${esc(t.title)}</b>에 이어서</span><button type="button">새 업무로</button>` : r ? '<span><b>새 업무</b>로 시작</span><button type="button">이어서 하기</button>' : '')
+  const b = $('.thread button'); if (b) b.onclick = () => { cont = t ? null : undefined; threadUI(); $('.box textarea').focus() }
+}
 function tagUI() {
   const ta = $('.box textarea'); if (!ta || !S) return
   $('.mirror').innerHTML = tagged(ta.value) + '\n'; $('.mirror').scrollTop = ta.scrollTop
   const r = tagRe(), hit = r ? [...new Set([...ta.value.matchAll(r)].map(m => byName(esc(m[1])) || byName(m[1])).filter(Boolean).map(x => x.n))] : []
-  $('.to').innerHTML = hit.length ? hit.map(n => { const x = names().find(q => q.n === n); return `<span style="--c:${ink(x.e)}">${face(x.e)}<b>${esc(who(n))}</b>${x.role ? `<small>${esc(E[x.e])}</small>` : ''}</span>` }).join('') + '<i>에게 보내요</i>' : ''
+  $('.to').innerHTML = hit.length ? hit.map(n => { const x = names().find(q => q.n === n); return x.all ? '<span style="--c:var(--go)"><b>모든 AI</b></span>' : `<span style="--c:${ink(x.e)}">${face(x.e)}<b>${esc(who(n))}</b>${x.role ? `<small>${esc(E[x.e])}</small>` : ''}</span>` }).join('') + '<i>에게 보내요</i>' : ''
   app.querySelectorAll('.chips [data-at]').forEach(b => b.setAttribute('aria-pressed', hit.includes(b.dataset.at)))
   const m = document.activeElement === ta && ta.value.slice(0, ta.selectionStart).match(/(?:^|\s)@([^\s@]{0,20})$/)
-  pick = m ? [...names()].sort((a, b) => !!a.role - !!b.role).filter(x => x.n.toLowerCase().startsWith(m[1].toLowerCase())) : []; cur = Math.min(cur, Math.max(0, pick.length - 1))
+  pick = m ? [...names()].sort((a, b) => !!b.all - !!a.all || !!a.role - !!b.role).filter(x => x.n.toLowerCase().startsWith(m[1].toLowerCase())) : []; cur = Math.min(cur, Math.max(0, pick.length - 1))
   const p = $('.picks'); p.hidden = !pick.length
-  p.innerHTML = pick.map((x, i) => `<button type="button" role="option" aria-selected="${i === cur}" data-i="${i}">${face(x.e)}<b>${esc(who(x.n))}</b><small>${x.role ? esc(E[x.e]) + ' 담당' : 'AI'}</small></button>`).join('')
+  p.innerHTML = pick.map((x, i) => `<button type="button" role="option" aria-selected="${i === cur}" data-i="${i}">${x.all ? '' : face(x.e)}<b>${esc(who(x.n))}</b><small>${x.all ? 'AI마다 자기 의견으로 답해요' : x.role ? esc(E[x.e]) + ' 담당' : 'AI'}</small></button>`).join('')
   p.querySelectorAll('[data-i]').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => choose(+b.dataset.i) })
   p.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
 }
@@ -210,8 +246,8 @@ async function enter(id) {
   app.innerHTML = `<div class="shell">
   <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}</nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
-  <div class="body"><section class="pane home" aria-label="메인"><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
-    <form class="say"><div><div class="chips"></div><div class="to" aria-live="polite"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box"><div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="AI 팀에게 할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
+  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
+    <form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box"><div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="AI 팀에게 할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab))
   if ($('.getapp')) { $('[data-app]').onclick = install; $('[data-noapp]').onclick = () => { store.set('noapp', '1'); $('.getapp').remove(); seats() } }
@@ -229,7 +265,7 @@ async function enter(id) {
   f.onsubmit = async e => {
     e.preventDefault(); const t = ta.value.trim(), b = $('.box .btn'); if (!t || b.disabled) return
     b.disabled = true
-    try { await api.rpc('send_message', { p_ws: ws, p_body: t }); ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
+    try { const c = thread(); await api.rpc('send_message', c ? { p_ws: ws, p_body: t, p_job: c.id } : { p_ws: ws, p_body: t }); cont = undefined; ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
   }
   go('home'); await load(); seats(); team()
   unwatch = api.watch(ws, () => load())
@@ -242,6 +278,13 @@ function go(t) {
   if (t === 'home') seats(); if (t === 'chat') bottom()
 }
 // 메인: 몇 명이든 한 화면에 다 들어가는 가장 큰 크기로 앉힌다
+function nextStep() {
+  const el = $('.next'); if (!el || !S || isDemo) return
+  const pcs = S.devices.filter(d => !d.visit), eng = S.devices.some(d => d.engines.length), me = S.me === 'admin'
+  const t = !me ? '' : !pcs.length ? ['1단계: AI가 일할 PC를 연결해요', 'PC 연결하기'] : !eng ? ['2단계: 쓰는 AI를 연결해요', 'AI 연결하기'] : !Object.keys(S.intakes).length ? ['3단계: AI가 알던 업무를 모아 주면 바로 이어서 일해요', '업무 정보 모으기'] : ''
+  el.innerHTML = t ? `<span>${t[0]}</span><button class="btn">${t[1]}</button>` : ''
+  if (t) $('.btn', el).onclick = () => { adding = pcs.length && !eng; gatherOpen = pcs.length > 0 && eng; go('team'); const q = adding ? '[data-na]' : gatherOpen ? '[data-ga]' : '[data-pc]'; $('.team ' + q)?.scrollIntoView({ block: 'center' }) }
+}
 function seats() {
   const c = $('.crew'), n = c?.querySelectorAll('.mate').length; if (!n || !c.clientWidth) return
   const W = c.clientWidth - 24, H = c.clientHeight - 20; let best = { s: 0, k: 1 }
@@ -274,13 +317,14 @@ function draw() {
   const runs = S.jobs.flatMap(j => j.steps).filter(s => s.status === 'running')
   const open = S.jobs.filter(j => j.status === 'open').length
   const wait = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
+  nextStep()
   put('.nav [data-tab=team]', '우리 팀' + (wait ? `<span class="count">${wait}</span>` : ''))
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
   if (put('.crew', `<div>${act.map(e => {
     const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit) ? by[0].visit : 0
     const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? '부르면 와요' : up ? '대기 중' : '자리 비움'
     return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small></button>` }).join('')}</div>`)) seats()
-  put('.chips', S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
+  put('.chips', (isDemo ? '' : '<button type="button" data-at="모두">@모두</button>') + S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
   app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (tab !== 'chat') go('chat'); if (!t.value.includes(a)) t.value = a + t.value; t.focus(); t.oninput() })
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
   let day = '', h = ''; const last = {}
@@ -291,31 +335,35 @@ function draw() {
     if (m.kind === 'system') { h += `<p class="note">${esc(m.body)}</p>`; continue }
     if (m.kind === 'user') { h += `<div class="msg me"><div class="bub">${tagged(m.body)}</div><time>${tm}</time></div>`; continue }
     const j = S.jobs.find(j => j.id === m.job_id), many = j && j.steps.length > 1 && m.id === last[j.id]
-    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${md(m.body)}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
+    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${lead(md(m.body))}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
   }
   if (put('.log>div', h) && near) bottom()
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
-  jobs()
+  threadUI(); jobs()
   if (tab === 'team' && !$('.team').contains(document.activeElement)) team()
 }
 const pretty = m => m.replace(/^gpt-/, 'GPT-').replace(/^(muse)-(\w+)-/, 'Muse $2 ').replace(/^claude-/, '').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/ ([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/^[a-z]/, c => c.toUpperCase())
-const KIND = { plan: '업무 나누기', bid: '담당 정하기', work: '작업', review: '확인', report: '최종 보고', merge: '정보 합치기', gather: '기록 정리' }
+const KIND = { plan: '업무 나누기', bid: '담당 정하기', work: '작업', ask: '도와주기', review: '확인', report: '최종 보고', merge: '정보 합치기', gather: '기록 정리' }
+const prevJob = j => real(j) && S.jobs.filter(k => real(k) && k.id !== j.id && k.created_at < j.created_at).sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0]
 function jobs() {
   const line = s => {
     const st = s.status === 'queued' ? (new Date(s.not_before) > new Date() ? new Date(s.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) + '에 이어서' : '대기') : s.status === 'running' ? '진행 중' : s.status === 'failed' ? '멈춤' : s.status === 'skipped' ? '하지 않음' : s.verdict === 'return' ? '고쳐 달라고 돌려보냄' : s.verdict === 'pass' ? '통과' : '완료'
     const eng = s.ran_on || s.engine, swap = s.ran_on && s.ran_on !== s.engine && s.speaker !== '검수' ? ` (${esc(E[s.engine])} 대신)` : ''
+    if (s.say) return `<li class="said"><p>${esc(s.say)}</p></li>` + line({ ...s, say: '' })
     if (s.kind === 'bid') {
       let b = null; try { b = JSON.parse(s.output) } catch {}
       return `<li class="${s.status}"><div><b>${esc(s.speaker)}</b> <span>${b ? `${esc(E[b.pick] || b.pick)} 추천. ${esc(b.reason)}` : s.status === 'running' ? '누가 맡을지 생각하는 중' : s.status === 'skipped' ? '의견 없음' : '의견 대기'}</span></div></li>`
     }
     if (s.kind === 'gather' && s.output && /queued|running/.test(s.status)) return `<li class="running"><div><b>${esc(s.speaker)}</b> <span>${esc(s.output)}</span></div></li>`
     const body = s.output && s.status !== 'queued' ? `<div class="res">${md(s.output)}${s.files.length ? `<div class="md" style="margin-top:10px"><h4>만든 파일</h4><ul>${s.files.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}</div>` : ''
-    return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : KIND[s.kind] + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
+    return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (s.topic === '의견' ? '의견' : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online && !d.visit)
   if (!put('.jobs', `<div class="wrap"><h2>업무</h2>${wait ? '<p class="empty">PC가 꺼져 있어서 PC에서 하는 일은 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${S.jobs.length ? S.jobs.map(j => `<article class="job" id="j${j.id}"><header><h3>${esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
-  <ol class="flow">${j.steps.map(line).join('')}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
+  <ol class="flow">${j.steps.map(line).join('')}${j.pending ? `<li class="said"><p>${esc(j.pending)}</p><span>하던 일이 끝나면 이어서 해요</span></li>` : ''}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : real(j) ? `<div class="row"><button class="btn soft" data-cont="${j.id}">이어서 말하기</button>${prevJob(j) ? `<button class="btn soft" data-join="${j.id}">앞 업무에 합치기</button>` : ''}</div>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
   $('.jobs').querySelectorAll('details').forEach(d => d.ontoggle = () => opened[d.open ? 'add' : 'delete'](d.dataset.s))
+  $('.jobs').querySelectorAll('[data-cont]').forEach(b => b.onclick = () => { cont = b.dataset.cont; go('chat'); threadUI(); $('.box textarea').focus() })
+  $('.jobs').querySelectorAll('[data-join]').forEach(b => b.onclick = async () => { const p = prevJob(S.jobs.find(j => j.id === b.dataset.join)); b.disabled = true; try { await api.rpc('join_job', { p_job: b.dataset.join, p_into: p.id }); toast('‘' + p.title + '’ 업무로 합쳤어요'); load() } catch (e) { toast(say(e)); b.disabled = false } })
   $('.jobs').querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => { b.disabled = true; try { await api.rpc('cancel_job', { p_job: b.dataset.stop }); load() } catch (e) { toast(say(e)); b.disabled = false } })
 }
 const invite = (nm, c) => {
@@ -389,11 +437,17 @@ function team() {
   $('.team').innerHTML = `<div class="wrap">${S.devices.length ? gather(ad) : ''}<h2>연결</h2>
   ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
   ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
-  ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드 만들기'}</button>${isDemo ? '' : '<a class="btn soft" href="pc.zip" download>PC 연결 프로그램 받기</a>'}</div>` : ''}
+  ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) ? 'soft' : ''}" data-pc>${S.devices.some(d => !d.visit) ? '다른 PC에 설치하기' : '이 PC에 설치하기'}</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}윈도우 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
   ${S.devices.length ? '' : gather(ad)}
-  <h2>AI</h2><p class="hint" style="margin-top:6px">PC에서 add-ai.cmd를 실행하면 다른 AI를 더 연결할 수 있어요. 연결되면 여기에 저절로 나타나요.</p>
+  <h2>AI</h2><p class="hint" style="margin-top:6px">체크를 끄면 그 AI는 쉬고, 다른 AI가 대신 일해요.</p>
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
   ${!isDemo && ad ? S.ais.filter(a => a.enabled && !S.devices.some(d => d.engines.includes(a.key))).map(a => `<div class="dev"><div><b>${esc(a.name)} 앱에서 부르기</b><span>${esc(a.name)} 앱이 15분마다 들러서 맡은 일을 해요. 예약 작업을 할 수 있는 앱만 돼요.</span></div><button class="btn soft" data-iv="${esc(a.key)}">초대 글 복사</button></div>`).join('') : ''}
+  ${!isDemo && ad ? `<details class="add" data-na ${adding ? 'open' : ''}><summary>다른 AI 연결하기</summary>
+    <h3>내 PC에서 일하는 AI</h3><p class="hint">누르면 켜져 있는 PC에 연결 창이 떠요. 로그인은 각 회사 화면에서 하고, 키는 그 PC에만 암호화해서 저장해요. 단톡방에는 올라오지 않아요.</p>
+    <div class="kinds">${[['claude', '클로드', '내 구독으로'], ['gpt', 'GPT', '내 구독으로'], ['gemini', '제미나이', '무료 키 가능'], ['grok', '그록', '쓴 만큼 요금'], ['deepseek', '딥시크', '쓴 만큼 요금'], ['openrouter', '오픈라우터', '여러 AI를 키 하나로'], ['ollama', '올라마', '내 PC에서 무료'], ['other', '그 밖의 AI', '직접 입력']].map(([k, n, t]) => `<button type="button" data-kd="${k}"><b>${n}</b><small>${t}</small></button>`).join('')}</div>
+    <p class="hint">제미나이 무료 키로 보낸 내용은 구글이 제품을 개선하는 데 써요. 매출이나 고객 자료가 들어가는 일은 맡기지 마세요. 키로 연결한 AI는 글만 쓰고 공유자료 폴더는 못 읽어요.</p>
+    <h3>휴대폰이나 웹에서 쓰는 AI 앱</h3><p class="hint">뮤즈처럼 예약 작업이 되고 인터넷 주소에 접속할 수 있는 앱이면, 초대 글을 보내서 부를 수 있어요.</p>
+    <form data-nv class="row"><input name="n" maxlength="12" required placeholder="AI 이름 (예: 퍼플렉시티)" aria-label="AI 이름"><button class="btn soft">자리 만들기</button></form></details>` : ''}
   ${isDemo && ad ? '<div class="row"><button class="btn soft" data-more>예시로 AI 하나 더 넣어 보기</button></div>' : ''}
   <h2>역할</h2><p class="hint" style="margin-top:6px">역할마다 맡길 AI를 바꿀 수 있어요. 쉬거나 연결되지 않은 AI의 일은 다른 AI가 대신해요. 모델은 팀장이 일의 난이도에 맞춰 골라요. "꼼꼼히"라고 하면 높은 모델, "간단히"라고 하면 가벼운 모델을 써요.</p>
   <div style="margin-top:8px">${S.roles.map(r => `<div class="role ${r.enabled ? '' : 'off'}"><h3>${esc(who(r.name))}</h3><select data-r="${esc(r.key)}" aria-label="${esc(r.name)} 담당 AI" ${dis}>${Object.entries(E).map(([k, n]) => `<option value="${k}" ${k === r.engine ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><p>${esc(r.duties)}</p>${r.key === 'leader' ? '' : `<label><input type="checkbox" data-on="${esc(r.key)}" ${r.enabled ? 'checked' : ''} ${dis}> 이 역할 쓰기${ad && /^r[0-9a-f]{8}$/.test(r.key) ? `<button type="button" class="btn text" data-del="${esc(r.key)}">삭제</button>` : ''}</label>`}</div>`).join('')}</div>
@@ -432,6 +486,12 @@ function team() {
     } catch (e) { toast(say(e)) } finally { b.disabled = false }
   })
   const cc = $('[data-cc]', T); if (cc) cc.onclick = () => copy(`${cfg.url} ${cfg.key} ${code}`, '복사했어요. PC 연결 프로그램 창에 붙여 넣으세요')
+  const pf = $('[data-pc]', T); if (pf) pf.onclick = act(pcFile, '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요')
+  const na = $('[data-na]', T); if (na) {
+    na.ontoggle = () => adding = na.open
+    na.querySelectorAll('[data-kd]').forEach(b => b.onclick = async () => { b.disabled = true; try { const pc = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: b.dataset.kd }); toast(pc + '에 입력 창이 곧 떠요') } catch (e) { toast(say(e)) } finally { b.disabled = false } })
+    $('[data-nv]', na).onsubmit = async e => { e.preventDefault(); try { await api.rpc('add_app_ai', { p_ws: ws, p_name: e.target.n.value }); toast('자리를 만들었어요. 초대 글을 복사해 보내세요'); await load(); team() } catch (x) { toast(say(x)) } }
+  }
   const ia = $('[data-in-app]', T); if (ia) ia.onclick = install
   const lk = $('[data-lk]', T); if (lk) lk.onclick = () => copy(location.origin + location.pathname + '#s=' + pack(cfg), '주소를 복사했어요')
   if (ad) $('[data-code]', T).onclick = async () => { try { code = await api.rpc('make_pair_code', { p_ws: ws }); team() } catch (e) { toast(say(e)) } }
