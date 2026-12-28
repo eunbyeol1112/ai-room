@@ -382,11 +382,11 @@ function choose(i) {
 async function enter(id) {
   ws = id; store.set('ws', id); vj = VJ = null; msgs.clear(); S = null; rev = null; tab = 'home'; code = null; unwatch?.()
   app.innerHTML = `<div class="shell">
-  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div><button type="button" class="side" data-mk><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 업무</button><button type="button" class="side" data-find><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>업무 검색</button>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<div class="recent" role="group" aria-label="최근 업무"></div><a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
+  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div><button type="button" class="side" data-mk><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 업무</button><button type="button" class="side" data-find><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>업무 검색</button>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '설정']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<div class="recent" role="group" aria-label="최근 업무"></div><a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button type="button" class="ic hd" data-find aria-label="업무 검색"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button><button type="button" class="ic hd" data-mk aria-label="새 업무"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
   <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="jhead"></div><div class="log" tabindex="0"><div></div></div>
     <div class="asks"></div><form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
-    <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
+    <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="설정"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'chat') vj = VJ = null; go(b.dataset.tab); if (S) draw(); if (b.dataset.tab === 'chat') bottom() })
   app.querySelectorAll('[data-find]').forEach(b => b.onclick = find); app.querySelectorAll('[data-mk]').forEach(b => b.onclick = newJob)
   if ($('.getapp')) { $('[data-app]').onclick = install; $('[data-noapp]').onclick = () => { store.set('noapp', '1'); $('.getapp').remove(); seats() } }
@@ -461,16 +461,18 @@ function seats() {
 addEventListener('resize', () => { if ($('.shell')) { go2(); if (tab === 'home') seats() } })
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat' && vj !== 'new')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
+// 예전에 쌓인 안내 글의 메뉴 이름도 지금 이름으로 보여 준다
+const fresh = m => { if (m.kind !== 'user') m.body = m.body.replaceAll('[우리 팀]', '[설정]'); return m }
 async function load() {
   if (busy) { again = true; return }
   busy = true; clearTimeout(timer); const id = ws
   try {
     let r = null; if (!isDemo) try { r = await api.rpc('room_rev', { p_ws: id }) } catch (e) { if (/JWT|fetch/.test(e?.message || '')) throw e }
-    const want = one() ? vj : null, view = async () => { if (!want || isDemo) return; const v = await api.rpc('job_view', { p_ws: id, p_job: want }); if (vj === want) { VJ = v; if (!v) vj = null } }
+    const want = one() ? vj : null, view = async () => { if (!want || isDemo) return; const v = await api.rpc('job_view', { p_ws: id, p_job: want }); if (vj === want) { VJ = v; v?.messages.forEach(fresh); if (!v) vj = null } }
     if (r && r === rev && S && id === ws) { if (want && !(VJ?.job?.id === want && VJ.full)) { await view(); if (VJ) VJ.full = 1 } if ($('.shell')) draw(); return }
     const s = await api.rpc('room_state', { p_ws: id, p_after: Math.max(0, ...msgs.keys()) })
     await view(); if (VJ) VJ.full = 1
-    if (id === ws && $('.shell')) { S = s; rev = r; for (const m of s.messages) msgs.set(m.id, m); draw() }
+    if (id === ws && $('.shell')) { S = s; rev = r; for (const m of s.messages) msgs.set(m.id, fresh(m)); draw() }
   } catch (e) { if ((e?.message || '').includes('JWT')) return start(); $('.pc span') && ($('.pc span').textContent = '다시 연결 중') } finally {
     busy = false; if (again) { again = false; setTimeout(load) } else timer = setTimeout(load, document.hidden ? 30000 : S?.jobs.some(j => j.status === 'open') ? 4000 : 12000)
   }
@@ -489,7 +491,7 @@ function draw() {
   const open = S.jobs.filter(j => j.status === 'open').length
   const wait = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
   nextStep()
-  put('.nav [data-tab=team]', '우리 팀' + (wait ? `<span class="count">${wait}</span>` : ''))
+  put('.nav [data-tab=team]', '설정' + (wait ? `<span class="count">${wait}</span>` : ''))
   put('.nav [data-tab=chat]', '단톡방' + (S.asks?.length ? `<span class="count hot">${S.asks.length}</span>` : ''))
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
   const use = e => { const q = quota(S.ais.find(a => a.key === e)); return q.length ? `<span class="left" title="남은 사용량">${q.map(gauge).join('')}</span>` : '' }
