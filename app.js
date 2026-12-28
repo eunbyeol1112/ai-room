@@ -296,6 +296,15 @@ let cont
 const real = j => j.at && !j.steps.some(s => s.kind === 'gather' || s.kind === 'merge')
 const recent = () => S.jobs.find(j => real(j) && j.status !== 'cancelled' && (j.status === 'open' || Date.now() - new Date(j.done_at > j.at ? j.done_at : j.at) < 36e5))
 const thread = () => cont === null ? null : cont ? S.jobs.find(j => j.id === cont) || null : recent() || null
+// AI가 브라우저에서 하려는 일을 사람이 허락한다
+const OKS = { open: '사이트 열어 보기', work: '사이트에서 누르고 입력하기', final: '마지막 확인', app: '연결된 앱 쓰기' }
+function asksUI() {
+  const l = isDemo ? [] : S.asks || [], h = l.map(a => `<article class="ask ${a.kind}" style="--c:${ink(a.engine)}" aria-label="승인 요청">${face(a.engine, 'work')}<div><h3>${esc(who(a.speaker))}, ${a.kind === 'final' ? '승인해 주세요' : '허락해 주세요'}</h3><p class="where"><b>${esc(a.site)}</b>${OKS[a.kind]}</p><div class="what">${esc(a.body)}</div>${a.file ? filesUI([a.file]) : ''}<div class="row"><button class="btn" data-ok="${a.id}">${a.kind === 'final' ? '승인하기' : '허락하기'}</button><button class="btn soft" data-no="${a.id}">거절하기</button><small>${new Date(+new Date(a.at) + 6e5).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}까지 답이 없으면 하지 않아요</small></div></div></article>`).join('')
+  for (const q of ['.asks', '.home-asks']) if (put(q, h)) { const el = $(q); wireFiles(el); el.querySelectorAll('[data-ok],[data-no]').forEach(b => b.onclick = async () => {
+    el.querySelectorAll('button').forEach(x => x.disabled = true); const ok = !!b.dataset.ok
+    try { const r = await api.rpc('answer_ask', { p_id: b.dataset.ok || b.dataset.no, p_ok: ok }); toast(r === 'yes' ? '승인했어요. 이어서 할게요' : r === 'no' ? '거절했어요' : '시간이 지났어요. 이어서 말하기로 다시 시켜 주세요') } catch (e) { toast(say(e)); el.querySelectorAll('button').forEach(x => x.disabled = false) } load() }) }
+  document.title = (l.length ? '(승인 ' + l.length + ') ' : '') + 'AI 단톡방'
+}
 function threadUI() {
   const t = thread(), r = recent()
   put('.thread', t ? `<span><b>${esc(t.title)}</b>에 이어서</span><button type="button">새 업무로</button>` : r ? '<span><b>새 업무</b>로 시작</span><button type="button">이어서 하기</button>' : '')
@@ -325,8 +334,8 @@ async function enter(id) {
   app.innerHTML = `<div class="shell">
   <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
-  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
-    <form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
+  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
+    <div class="asks"></div><form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab))
   if ($('.getapp')) { $('[data-app]').onclick = install; $('[data-noapp]').onclick = () => { store.set('noapp', '1'); $('.getapp').remove(); seats() } }
@@ -417,6 +426,7 @@ function draw() {
   const wait = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
   nextStep()
   put('.nav [data-tab=team]', '우리 팀' + (wait ? `<span class="count">${wait}</span>` : ''))
+  put('.nav [data-tab=chat]', '단톡방' + (S.asks?.length ? `<span class="count hot">${S.asks.length}</span>` : ''))
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
   const use = e => { const q = quota(S.ais.find(a => a.key === e)); return q.length ? `<span class="left" title="남은 사용량">${q.map(gauge).join('')}</span>` : '' }
   if (put('.crew', `<div>${act.map(e => {
@@ -438,7 +448,7 @@ function draw() {
   }
   if (put('.log>div', h)) { wireFiles($('.log')); if (near) bottom() }
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
-  threadUI(); jobs()
+  asksUI(); threadUI(); jobs()
   if (tab === 'team' && !$('.team').contains(document.activeElement)) team()
 }
 const pretty = m => m.replace(/^gpt-/, 'GPT-').replace(/^(muse)-(\w+)-/, 'Muse $2 ').replace(/^claude-/, '').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/ ([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/^[a-z]/, c => c.toUpperCase())
@@ -544,6 +554,7 @@ function team() {
   <h2>AI</h2><p class="hint" style="margin-top:6px">체크를 끄면 그 AI는 쉬고, 다른 AI가 대신 일해요.</p>
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
   ${isDemo ? '' : usageList()}
+  ${isDemo || S.browser === undefined ? '' : `<label class="dev"><div><b>필요하면 크롬으로 직접 일하기</b><span>클로드가 막힌 링크를 열거나 사이트를 조작해요. 사이트마다 먼저 묻고, 올리기나 저장은 그때마다 승인받아요. PC의 크롬에 Claude in Chrome 확장 프로그램이 있어야 해요. <a href="guide.html#site" target="_blank" rel="noopener">연결하는 법</a></span></div><input type="checkbox" data-br ${S.browser ? 'checked' : ''} ${dis} aria-label="크롬으로 직접 일하기"></label>`}
   ${!isDemo && ad ? S.ais.filter(a => a.enabled && !S.devices.some(d => d.engines.includes(a.key))).map(a => `<div class="dev"><div><b>${esc(a.name)} 앱에서 부르기</b><span>${esc(a.name)} 앱이 15분마다 들러서 맡은 일을 해요. 예약 작업을 할 수 있는 앱만 돼요.</span></div><button class="btn soft" data-iv="${esc(a.key)}">초대 글 복사</button></div>`).join('') : ''}
   ${!isDemo && ad ? `<details class="add" data-na ${adding ? 'open' : ''}><summary>다른 AI 연결하기</summary>
     <h3>내 PC에서 일하는 AI</h3><p class="hint">누르면 켜져 있는 PC에 연결 창이 떠요. 로그인은 각 회사 화면에서 하고, 키는 그 PC에만 암호화해서 저장해요. 단톡방에는 올라오지 않아요.</p>
@@ -589,6 +600,7 @@ function team() {
     } catch (e) { toast(say(e)) } finally { b.disabled = false }
   })
   const cc = $('[data-cc]', T); if (cc) cc.onclick = () => copy(`${cfg.url} ${cfg.key} ${code}`, '복사했어요. PC 연결 프로그램 창에 붙여 넣으세요')
+  const br = $('[data-br]', T); if (br) br.onchange = act(b => api.rpc('set_browser', { p_ws: ws, p_on: b.checked }), '바꿨어요')
   const pf = $('[data-pc]', T); if (pf) { pf.onclick = act(() => pcFile(false), '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요'); $('[data-mac]', T).onclick = act(() => pcFile(true), '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요') }
   const na = $('[data-na]', T); if (na) {
     na.ontoggle = () => adding = na.open

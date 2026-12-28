@@ -208,3 +208,10 @@ dialog.view{width:min(860px,94vw);max-width:none}dialog.view h2{overflow-wrap:an
 .files{align-items:flex-end}.crew>div{align-items:flex-start}dialog .row .btn{width:auto;flex:1;margin:0;text-align:center}dialog.view .row,.plan .row.end{margin-top:14px}.team h3+.hint{margin-top:4px}.team .ais+h3{margin-top:20px}.gbook{color:var(--go);font-weight:650}
 .nav .book{display:none}
 @media (min-width:901px){.nav .book{display:flex;align-items:center;margin-top:auto;padding:0 12px;min-height:44px;color:var(--sub);font-weight:600;text-decoration:none}}
+
+/* 승인 요청 */
+.asks:not(:empty),.home-asks:not(:empty){display:grid;gap:10px;padding:10px 12px;max-height:56vh;overflow:auto}.asks{background:#fff;border-top:1px solid var(--line)}.home-asks{justify-items:center}
+.ask{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;width:100%;max-width:760px;margin:0 auto;padding:14px 16px;border:2px solid var(--c);border-radius:14px;background:#fff;text-align:left}.ask .face{width:40px;height:40px}.ask h3{font-size:16px;margin:0}
+.ask .where{margin-top:2px;color:var(--sub);font-size:14px}.ask .where b{color:var(--ink);margin-right:7px}.ask .what{margin:9px 0 12px;padding:11px 13px;border-radius:9px;background:var(--room);white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:15px}.ask .row{align-items:center;flex-wrap:wrap;gap:8px}.ask small{color:var(--sub);font-size:13px}.count.hot{background:var(--warn);color:#fff}
+.pane.home.show{grid-template-rows:auto auto minmax(0,1fr) auto}.pane.chat.show{grid-template-rows:minmax(0,1fr) auto auto}
+label.dev{cursor:pointer}label.dev input{flex:none;width:22px;height:22px}
