@@ -37,7 +37,7 @@ function findServer() {
 
 // ---------- 서버 ----------
 let sb = null
-const MSG = { busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
+const MSG = { bad_file: '파일을 올리지 못했어요. 한 개에 20MB까지, 한 번에 10개까지 보낼 수 있어요.', file_gone: '보관 기간이 지나 지워진 파일이에요. PC의 업무 폴더에는 남아 있을 수 있어요.', bad_time: '날짜와 시간을 다시 확인해 주세요. 지난 시간은 예약할 수 없어요.',  busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
   invalid_credentials: '이메일이나 비밀번호가 맞지 않아요.', user_already_exists: '이미 가입한 이메일이에요. 로그인해 주세요.', email_not_confirmed: '메일로 받은 확인 링크를 먼저 눌러 주세요.', weak_password: '비밀번호를 8자 이상으로 정해 주세요.' }
 const say = e => MSG[e?.code] || Object.entries(MSG).find(([k]) => (e?.message || '').includes(k))?.[1] || '연결이 불안정해요. 잠시 뒤 다시 시도해 주세요.'
 const api = isDemo ? window.AIROOM_MOCK : {
@@ -125,7 +125,7 @@ async function checkServer(c) {
 }
 function setup(v = {}, err = '') {
   const L = (u, t) => `<a href="https://supabase.com/dashboard/${u}" target="_blank" rel="noopener">${t}</a>`
-  gate(`<h1>내 저장소 연결</h1><p>대화와 자료는 내 Supabase 저장소에만 쌓여요. 이 단톡방을 만든 사람도 볼 수 없어요. 처음 한 번만 하면 돼요.</p>
+  gate(`<h1>내 저장소 연결</h1><p>대화와 자료는 내 Supabase 저장소에만 쌓여요. 이 단톡방을 만든 사람도 볼 수 없어요. 처음 한 번만 하면 돼요. <a class="gbook" href="guide.html" target="_blank" rel="noopener">그림으로 보는 가이드북</a></p>
   ${invited ? `<div class="err" role="alert">받은 링크로 <b>${esc(invited.url.replace('https://', ''))}</b> 저장소에 연결하려고 해요. 내 저장소가 맞을 때만 연결하세요.</div>` : ''}
   <ol class="steps"><li><b>저장소 만들기</b><span>${L('new/_', 'Supabase에서 새 프로젝트')}를 만들어요. 무료이고, 지역은 Seoul을 고르세요.</span></li>
   <li><b>설치하기</b><span>설치 글을 복사해서 ${L('project/_/sql/new', 'SQL 편집기')}에 붙여 넣고 Run을 눌러요. 확인 창이 뜨면 Run query를 누르세요.</span><button type="button" class="btn soft" data-sql>설치 글 복사</button></li>
@@ -181,6 +181,84 @@ async function start() {
   } catch (e) { login('in', say(e)) }
 }
 
+// ---------- 파일 ----------
+const PART = 786432, MAXF = 20971520
+let atts = []
+const mb = n => n < 1024 ? n + 'B' : n < 1048576 ? Math.round(n / 1024) + 'KB' : (n / 1048576).toFixed(1) + 'MB'
+const isImg = f => /\.(png|jpe?g|gif|webp)$/i.test(f.name)
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg' }
+const ext = n => (n.match(/\.([^.]+)$/) || [])[1]?.toLowerCase() || ''
+// 휴대폰 사진은 크기를 줄여서 올린다
+async function shrink(f) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(f.type) || f.size < 2e6 && !/hei/.test(f.type)) return f
+  try {
+    const b = await createImageBitmap(f), k = Math.min(1, 2400 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k)
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height)
+    const o = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)); return o && o.size < f.size || /hei/.test(f.type) ? new File([o], f.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }) : f
+  } catch { return f }
+}
+const b64 = b => new Promise((r, j) => { const x = new FileReader(); x.onload = () => r(x.result.slice(x.result.indexOf(',') + 1)); x.onerror = j; x.readAsDataURL(b) })
+async function attach(list) {
+  for (let f of list) {
+    if (atts.length >= 10) { toast('한 번에 10개까지 보낼 수 있어요.'); break }
+    f = await shrink(f); if (!f.size || f.size > MAXF) { toast(f.name + ': 한 개에 20MB까지 보낼 수 있어요.'); continue }
+    const a = { name: f.name || '붙여 넣은 그림.png', size: f.size, p: 0 }; atts.push(a); attUI()
+    a.job = (async () => {
+      try {
+        a.id = await api.rpc('file_new', { p_ws: ws, p_name: a.name, p_type: f.type || '', p_size: f.size })
+        for (let i = 0; i * PART < f.size; i++) { if (a.off) return; const d = await b64(f.slice(i * PART, (i + 1) * PART)); await api.rpc('file_put', { p_file: a.id, p_n: i, p_data: d }); a.p = Math.min(1, (i + 1) * PART / f.size); attUI() }
+        a.ok = true
+      } catch (e) { atts = atts.filter(x => x !== a); toast(a.name + ': ' + say(e)) }
+      attUI()
+    })()
+  }
+}
+function attUI() {
+  const el = $('.atts'); if (!el) return
+  el.innerHTML = atts.map((a, i) => `<span><b>${esc(a.name)}</b><small>${a.ok ? mb(a.size) : Math.round(a.p * 100) + '%'}</small><button type="button" data-i="${i}" aria-label="${esc(a.name)} 빼기">×</button></span>`).join('')
+  el.querySelectorAll('button').forEach(b => b.onclick = () => { atts[+b.dataset.i].off = true; atts.splice(+b.dataset.i, 1); attUI() })
+}
+const blobs = new Map()
+const load1 = f => { if (!blobs.has(f.id)) blobs.set(f.id, (async () => { const o = []; for (let i = 0; i * PART < f.size; i++) { const t = await api.rpc('file_get', { p_ws: ws, p_file: f.id, p_n: i }); o.push(Uint8Array.from(atob(t), c => c.charCodeAt(0))) } const b = new Blob(o, { type: MIME[ext(f.name)] || 'application/octet-stream' }); return { b, url: URL.createObjectURL(b) } })().catch(e => { blobs.delete(f.id); throw e })); return blobs.get(f.id) }
+const filesUI = l => l?.length ? `<div class="files">${l.map(f => `<button type="button" class="${isImg(f) ? 'img' : ''}" data-f="${esc(JSON.stringify({ id: f.id, name: f.name, size: f.size }))}">${isImg(f) ? '<i></i>' : ''}<b>${esc(f.name)}</b><small>${mb(f.size)}</small></button>`).join('')}</div>` : ''
+let eye = null
+function wireFiles(root) {
+  eye ||= new IntersectionObserver(l => l.forEach(x => { if (!x.isIntersecting) return; eye.unobserve(x.target); const f = JSON.parse(x.target.dataset.f); load1(f).then(r => { const i = $('i', x.target); if (i) i.innerHTML = `<img alt="" src="${r.url}">` }).catch(() => {}) }))
+  root.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => view(JSON.parse(b.dataset.f)); if (b.classList.contains('img')) eye.observe(b) })
+}
+// 파일은 미리 받아 두고 [저장]을 누르게 한다. 아이폰은 바로 내려받기가 막히는 일이 있어 공유도 둔다
+async function view(f) {
+  $('dialog')?.remove(); const d = document.createElement('dialog'); d.className = 'view'
+  d.innerHTML = `<h2>${esc(f.name)}</h2><p class="hint">받는 중이에요...</p><div class="row"><button class="btn soft" data-x>닫기</button></div>`
+  document.body.append(d); d.onclose = () => d.remove(); $('[data-x]', d).onclick = () => d.close(); d.showModal()
+  try {
+    const { b, url } = await load1(f); const t = /^(txt|md|csv|json|srt|log)$/.test(ext(f.name)) && b.size < 300000 ? await b.text() : null
+    $('.hint', d).outerHTML = isImg(f) ? `<img alt="${esc(f.name)}" src="${url}">` : t !== null ? `<div class="txt">${ext(f.name) === 'md' ? md(t) : `<pre>${esc(t)}</pre>`}</div>` : `<p class="hint">${mb(f.size)}. 저장해서 열어 보세요.</p>`
+    const a = document.createElement('a'); a.className = 'btn'; a.href = url; a.download = f.name; a.textContent = '저장'; $('.row', d).append(a)
+    const file = new File([b], f.name, { type: b.type }); if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { const s = document.createElement('button'); s.className = 'btn soft'; s.textContent = '공유'; s.onclick = () => navigator.share({ files: [file] }).catch(() => {}); $('.row', d).append(s) }
+  } catch (e) { const h = $('.hint', d); if (h) h.textContent = say(e) }
+}
+
+// ---------- 예약 ----------
+const DAY = ['월', '화', '수', '목', '금', '토', '일']
+const cycle = s => { const d = s.days.join(''), [h, m] = s.time.split(':'), t = (+h < 12 ? '오전 ' : '오후 ') + (+h % 12 || 12) + ':' + m; return (!d ? new Date(s.next).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' }) : d === '1234567' ? '매일' : d === '12345' ? '평일' : '매주 ' + s.days.map(x => DAY[x - 1]).join(', ')) + ' ' + t }
+function plan(text = '') {
+  const n = new Date(Date.now() + 36e5), z = x => String(x).padStart(2, '0'); $('dialog')?.remove(); const d = document.createElement('dialog'); d.className = 'plan'
+  d.innerHTML = `<h2>업무 예약</h2><form><label>할 일<textarea name="b" rows="4" maxlength="4000" required placeholder="예: @콘텐츠 이번 주 릴스 주제 5개 제안해 줘">${esc(text)}</textarea></label>
+  <fieldset><legend>언제</legend><div class="seg">${[['once', '한 번'], ['day', '매일'], ['week', '평일'], ['pick', '요일 고르기']].map(([k, t], i) => `<label><input type="radio" name="k" value="${k}" ${i ? '' : 'checked'}><span>${t}</span></label>`).join('')}</div>
+  <div class="days" hidden>${DAY.map((x, i) => `<label><input type="checkbox" value="${i + 1}"><span>${x}</span></label>`).join('')}</div>
+  <div class="row"><input type="date" name="d" value="${n.getFullYear()}-${z(n.getMonth() + 1)}-${z(n.getDate())}" aria-label="날짜"><input type="time" name="t" value="${z(n.getHours())}:00" required aria-label="시간"></div></fieldset>
+  <p class="hint">그 시간에 PC가 켜져 있어야 해요. 꺼져 있었으면 켜진 뒤에 해요.</p><div class="row end"><button type="button" class="btn soft" data-x>닫기</button><button class="btn">예약하기</button></div></form>`
+  document.body.append(d); const f = $('form', d), sync = () => { const k = f.k.value; $('.days', d).hidden = k !== 'pick'; f.d.hidden = k !== 'once' }; f.onchange = sync; sync()
+  $('[data-x]', d).onclick = () => d.close(); d.onclose = () => d.remove(); d.showModal()
+  f.onsubmit = async e => {
+    e.preventDefault(); const k = f.k.value, days = k === 'day' ? [1, 2, 3, 4, 5, 6, 7] : k === 'week' ? [1, 2, 3, 4, 5] : k === 'pick' ? [...d.querySelectorAll('.days input:checked')].map(x => +x.value) : []
+    if (k === 'pick' && !days.length) return toast('요일을 하나 이상 골라 주세요.')
+    try { await api.rpc('add_schedule', { p_ws: ws, p_body: f.b.value, p_days: days, p_date: f.d.value, p_time: f.t.value, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone }); d.close(); toast('예약했어요. [업무]에서 볼 수 있어요.'); if (text) { const ta = $('.box textarea'); ta.value = ''; ta.oninput() } await load() } catch (x) { toast(say(x)) }
+  }
+}
+const plansUI = () => isDemo || !S.schedules ? '' : `<section class="plans"><div class="head"><h3>예약</h3><button class="btn soft" data-plan>예약 추가</button></div>${S.schedules.length ? S.schedules.map(s => `<div class="dev ${s.enabled ? '' : 'off'}"><div><b>${esc(s.body.replace(/\s+/g, ' ').slice(0, 60))}</b><span>${esc(cycle(s))}${s.enabled ? '' : ', 꺼 둠'}</span></div><div class="row">${s.days.length ? `<button class="btn soft" data-sw1="${s.id}" data-on="${s.enabled ? 1 : ''}">${s.enabled ? '끄기' : '켜기'}</button>` : ''}<button class="btn soft" data-rm1="${s.id}">지우기</button></div></div>`).join('') : '<p class="hint">단톡방에 "매일 아침 9시에 ○○ 해 줘"라고 적어도 예약돼요.</p>'}</section>`
+
 // ---------- 내 방 정보가 든 PC 설치 파일 ----------
 // 받은 압축 파일에 저장소 주소와 한 번 쓰는 코드를 넣어서, PC에서 아무것도 입력하지 않게 한다
 function crc(b) { let c, r = -1; for (const x of b) { c = (r ^ x) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xEDB88320 : c >>> 1; r = r >>> 8 ^ c } return (r ^ -1) >>> 0 }
@@ -196,10 +274,11 @@ function zipAdd(z, files) {
   const t = new Uint8Array(22), q = new DataView(t.buffer); q.setUint32(0, 0x06054b50, true); q.setUint16(8, n, true); q.setUint16(10, n, true); q.setUint32(12, dl, true); q.setUint32(16, at, true)
   return new Blob([...body, ...dir, t], { type: 'application/zip' })
 }
-async function pcFile() {
-  const c = await api.rpc('make_pair_code', { p_ws: ws }), r = await fetch('pc.zip'); if (!r.ok) throw new Error('pc.zip')
+const MAC = /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1)
+async function pcFile(mac) {
+  const c = await api.rpc('make_pair_code', { p_ws: ws }), r = await fetch(mac ? 'mac.zip' : 'pc.zip', { cache: 'no-cache' }); if (!r.ok) throw new Error('zip')
   const b = zipAdd(new Uint8Array(await r.arrayBuffer()), [['AI단톡방/server.json', JSON.stringify({ url: cfg.url, key: cfg.key })], ['AI단톡방/setup.json', JSON.stringify({ code: c, work: '' })]])
-  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'AI단톡방 PC연결.zip'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = mac ? 'AI단톡방 맥연결.zip' : 'AI단톡방 PC연결.zip'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000)
 }
 
 // ---------- 태그 ----------
@@ -211,7 +290,7 @@ const byName = n => names().find(x => esc(x.n).toLowerCase() === n.toLowerCase()
 const tagged = t => { const r = tagRe(); return r ? esc(t).replace(r, (m, n) => `<mark style="--c:${hue(byName(n))}">${m}</mark>`) : esc(t) }
 // AI가 다른 AI를 부르며 시작한 글은 부른 이름에 색을 넣는다
 const lead = h => { const r = tagRe(); return r ? h.replace(new RegExp('^(\\s*<p>)?' + r.source, 'i'), (m, p, n) => `${p || ''}<mark style="--c:${hue(byName(n))}">@${n}</mark>`) : h }
-let pick = [], cur = 0, adding = false
+let rev = null, pick = [], cur = 0, adding = false
 // 이어서 말하기: 따로 고르지 않으면 한 시간 안에 이야기하던 업무에 이어진다. null이면 새 업무
 let cont
 const real = j => j.at && !j.steps.some(s => s.kind === 'gather' || s.kind === 'merge')
@@ -242,16 +321,22 @@ function choose(i) {
 
 // ---------- 방 ----------
 async function enter(id) {
-  ws = id; store.set('ws', id); msgs.clear(); S = null; tab = 'home'; code = null; unwatch?.()
+  ws = id; store.set('ws', id); msgs.clear(); S = null; rev = null; tab = 'home'; code = null; unwatch?.()
   app.innerHTML = `<div class="shell">
-  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}</nav>
+  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
   <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
-    <form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box"><div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="AI 팀에게 할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
+    <form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab))
   if ($('.getapp')) { $('[data-app]').onclick = install; $('[data-noapp]').onclick = () => { store.set('noapp', '1'); $('.getapp').remove(); seats() } }
-  const ta = $('.box textarea'), f = $('.say')
+  const ta = $('.box textarea'), f = $('.say'); atts = []
+  if (!isDemo) {
+    const fi = $('.box input[type=file]'); $('[data-clip]').onclick = () => fi.click(); fi.onchange = () => { attach([...fi.files]); fi.value = '' }
+    $('[data-clock]').onclick = () => plan(ta.value.trim())
+    ta.onpaste = e => { const l = [...(e.clipboardData?.files || [])]; if (l.length) { e.preventDefault(); attach(l) } }
+    const c = $('.pane.chat'); c.ondragover = e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); c.classList.add('drop') } }; c.ondragleave = e => { if (!c.contains(e.relatedTarget)) c.classList.remove('drop') }; c.ondrop = e => { e.preventDefault(); c.classList.remove('drop'); attach([...e.dataTransfer.files]) }
+  }
   const fit = () => { ta.style.height = '46px'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px'; tagUI() }
   ta.oninput = fit
   ta.onscroll = () => { $('.mirror').scrollTop = ta.scrollTop }; ta.onclick = ta.onfocus = tagUI; ta.onblur = () => { $('.picks').hidden = true }
@@ -263,9 +348,9 @@ async function enter(id) {
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); f.requestSubmit() } }
   f.onsubmit = async e => {
-    e.preventDefault(); const t = ta.value.trim(), b = $('.box .btn'); if (!t || b.disabled) return
+    e.preventDefault(); const t = ta.value.trim(), b = $('.box .btn'); if (!t && !atts.length || b.disabled) return
     b.disabled = true
-    try { const c = thread(); await api.rpc('send_message', c ? { p_ws: ws, p_body: t, p_job: c.id } : { p_ws: ws, p_body: t }); cont = undefined; ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
+    try { await Promise.all(atts.map(a => a.job)); const l = atts.filter(a => a.ok).map(a => a.id); if (!t && !l.length) return; const c = thread(); await api.rpc('send_message', { p_ws: ws, p_body: t, ...(c ? { p_job: c.id } : {}), ...(l.length ? { p_files: l } : {}) }); cont = undefined; atts = []; attUI(); ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
   }
   go('home'); await load(); seats(); team()
   unwatch = api.watch(ws, () => load())
@@ -278,6 +363,17 @@ function go(t) {
   if (t === 'home') seats(); if (t === 'chat') bottom()
 }
 // 메인: 몇 명이든 한 화면에 다 들어가는 가장 큰 크기로 앉힌다
+// 남은 사용량. 다시 채워지는 때가 지났으면 가득 찬 것으로 본다
+const span = m => m === 10080 ? '1주' : m % 1440 === 0 ? m / 1440 + '일' : m % 60 === 0 ? m / 60 + '시간' : m + '분'
+const quota = a => (a.usage || []).map(w => ({ ...w, left: w.reset && w.reset * 1000 < Date.now() ? 100 : w.left }))
+const gauge = w => `<span class="q ${w.left < 20 ? 'low' : ''}"><i>${span(w.mins)}</i><s><u style="width:${w.left}%"></u></s><b>${w.left}%</b></span>`
+const when = t => new Date(t * 1000).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit' })
+function usageList() {
+  const l = S.ais.filter(a => a.enabled && S.devices.some(d => d.engines.includes(a.key)))
+  return l.length ? `<h3>남은 사용량</h3><p class="hint">회사가 토큰 개수 대신 남은 비율만 알려 줘요. 앱에서 따로 쓴 것까지 합친 값이에요.</p><div class="quota">${l.map(a => { const q = quota(a)
+    const no = S.devices.filter(d => d.engines.includes(a.key)).every(d => d.visit) ? '앱으로 들르는 AI는 남은 양을 알 수 없어요. 그 앱에서 확인해 주세요.' : a.key === 'claude' || a.key === 'gpt' ? '다음에 일하고 나면 표시돼요.' : '남은 양을 알려 주지 않는 AI예요.'
+    return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
+}
 function nextStep() {
   const el = $('.next'); if (!el || !S || isDemo) return
   const pcs = S.devices.filter(d => !d.visit), eng = S.devices.some(d => d.engines.length), me = S.me === 'admin'
@@ -288,8 +384,8 @@ function nextStep() {
 function seats() {
   const c = $('.crew'), n = c?.querySelectorAll('.mate').length; if (!n || !c.clientWidth) return
   const W = c.clientWidth - 24, H = c.clientHeight - 20; let best = { s: 0, k: 1 }
-  for (let k = 1; k <= n; k++) { const r = Math.ceil(n / k), s = Math.min(W / k - 8, H / r - (H / r < 150 ? 40 : 56), 270); if (s > best.s - 3) best = { s, k } }
-  c.style.setProperty('--s', Math.floor(best.s) + 'px'); c.style.setProperty('--k', best.k); c.classList.toggle('mini', best.s < 104)
+  for (let k = 1; k <= n; k++) { const r = Math.ceil(n / k), s = Math.min(W / k - 8, H / r - (H / r < 150 ? 40 : 56) - (c.querySelector('.left') && H / r >= 190 ? 44 : 0), 270); if (s > best.s - 3) best = { s, k } }
+  c.style.setProperty('--s', Math.floor(best.s) + 'px'); c.style.setProperty('--k', best.k); c.classList.toggle('mini', best.s < 104); c.classList.toggle('noq', H / Math.ceil(n / best.k) < 190)
 }
 addEventListener('resize', () => { if ($('.shell')) { go2(); if (tab === 'home') seats() } })
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat')
@@ -298,11 +394,13 @@ async function load() {
   if (busy) { again = true; return }
   busy = true; clearTimeout(timer); const id = ws
   try {
+    let r = null; if (!isDemo) try { r = await api.rpc('room_rev', { p_ws: id }) } catch (e) { if (/JWT|fetch/.test(e?.message || '')) throw e }
+    if (r && r === rev && S && id === ws) { if ($('.shell')) draw(); return }
     const s = await api.rpc('room_state', { p_ws: id, p_after: Math.max(0, ...msgs.keys()) })
-    if (id === ws && $('.shell')) { S = s; for (const m of s.messages) msgs.set(m.id, m); draw() }
-  } catch (e) { if ((e?.message || '').includes('JWT')) return start(); $('.pc span') && ($('.pc span').textContent = '다시 연결 중') } finally { busy = false }
-  if (again) { again = false; return load() }
-  timer = setTimeout(load, document.hidden ? 30000 : S?.jobs.some(j => j.status === 'open') ? 4000 : 12000)
+    if (id === ws && $('.shell')) { S = s; rev = r; for (const m of s.messages) msgs.set(m.id, m); draw() }
+  } catch (e) { if ((e?.message || '').includes('JWT')) return start(); $('.pc span') && ($('.pc span').textContent = '다시 연결 중') } finally {
+    busy = false; if (again) { again = false; setTimeout(load) } else timer = setTimeout(load, document.hidden ? 30000 : S?.jobs.some(j => j.status === 'open') ? 4000 : 12000)
+  }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('.shell')) load() })
 
@@ -320,10 +418,11 @@ function draw() {
   nextStep()
   put('.nav [data-tab=team]', '우리 팀' + (wait ? `<span class="count">${wait}</span>` : ''))
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
+  const use = e => { const q = quota(S.ais.find(a => a.key === e)); return q.length ? `<span class="left" title="남은 사용량">${q.map(gauge).join('')}</span>` : '' }
   if (put('.crew', `<div>${act.map(e => {
     const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit) ? by[0].visit : 0
     const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? '부르면 와요' : up ? '대기 중' : '자리 비움'
-    return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small></button>` }).join('')}</div>`)) seats()
+    return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small>${use(e)}</button>` }).join('')}</div>`)) seats()
   put('.chips', (isDemo ? '' : '<button type="button" data-at="모두">@모두</button>') + S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
   app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (tab !== 'chat') go('chat'); if (!t.value.includes(a)) t.value = a + t.value; t.focus(); t.oninput() })
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
@@ -333,11 +432,11 @@ function draw() {
     const d = new Date(m.created_at), dd = d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }), tm = d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
     if (dd !== day) { h += `<p class="day">${dd}</p>`; day = dd }
     if (m.kind === 'system') { h += `<p class="note">${esc(m.body)}</p>`; continue }
-    if (m.kind === 'user') { h += `<div class="msg me"><div class="bub">${tagged(m.body)}</div><time>${tm}</time></div>`; continue }
+    if (m.kind === 'user') { h += `<div class="msg me">${m.files?.length ? filesUI(m.files) : ''}<div class="bub">${tagged(m.body)}</div><time>${m.speaker === '예약' ? '예약, ' : ''}${tm}</time></div>`; continue }
     const j = S.jobs.find(j => j.id === m.job_id), many = j && j.steps.length > 1 && m.id === last[j.id]
-    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${lead(md(m.body))}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
+    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${lead(md(m.body))}</div>${filesUI(m.files)}${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
   }
-  if (put('.log>div', h) && near) bottom()
+  if (put('.log>div', h)) { wireFiles($('.log')); if (near) bottom() }
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
   threadUI(); jobs()
   if (tab === 'team' && !$('.team').contains(document.activeElement)) team()
@@ -355,12 +454,15 @@ function jobs() {
       return `<li class="${s.status}"><div><b>${esc(s.speaker)}</b> <span>${b ? `${esc(E[b.pick] || b.pick)} 추천. ${esc(b.reason)}` : s.status === 'running' ? '누가 맡을지 생각하는 중' : s.status === 'skipped' ? '의견 없음' : '의견 대기'}</span></div></li>`
     }
     if (s.kind === 'gather' && s.output && /queued|running/.test(s.status)) return `<li class="running"><div><b>${esc(s.speaker)}</b> <span>${esc(s.output)}</span></div></li>`
-    const body = s.output && s.status !== 'queued' ? `<div class="res">${md(s.output)}${s.files.length ? `<div class="md" style="margin-top:10px"><h4>만든 파일</h4><ul>${s.files.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}</div>` : ''
+    const body = s.output && s.status !== 'queued' ? `<div class="res">${md(s.output)}${s.outs?.length ? filesUI(s.outs) : ''}${s.files.length > (s.outs?.length || 0) ? `<div class="md" style="margin-top:10px"><h4>PC의 업무 폴더에 있는 파일</h4><ul>${s.files.filter(f => !s.outs?.some(o => o.name === f.split(/[\\/]/).pop())).map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}</div>` : ''
     return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (s.topic === '의견' ? '의견' : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online && !d.visit)
-  if (!put('.jobs', `<div class="wrap"><h2>업무</h2>${wait ? '<p class="empty">PC가 꺼져 있어서 PC에서 하는 일은 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${S.jobs.length ? S.jobs.map(j => `<article class="job" id="j${j.id}"><header><h3>${esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
+  if (!put('.jobs', `<div class="wrap"><h2>업무</h2>${plansUI()}${wait ? '<p class="empty">PC가 꺼져 있어서 PC에서 하는 일은 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${S.jobs.length ? S.jobs.map(j => `<article class="job" id="j${j.id}"><header><h3>${esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
   <ol class="flow">${j.steps.map(line).join('')}${j.pending ? `<li class="said"><p>${esc(j.pending)}</p><span>하던 일이 끝나면 이어서 해요</span></li>` : ''}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : real(j) ? `<div class="row"><button class="btn soft" data-cont="${j.id}">이어서 말하기</button>${prevJob(j) ? `<button class="btn soft" data-join="${j.id}">앞 업무에 합치기</button>` : ''}</div>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
+  wireFiles($('.jobs')); const pb = $('.jobs [data-plan]'); if (pb) pb.onclick = () => plan()
+  $('.jobs').querySelectorAll('[data-sw1]').forEach(b => b.onclick = async () => { try { await api.rpc('set_schedule', { p_id: b.dataset.sw1, p_enabled: !b.dataset.on }); await load() } catch (e) { toast(say(e)) } })
+  $('.jobs').querySelectorAll('[data-rm1]').forEach(b => b.onclick = async () => { try { await api.rpc('remove_schedule', { p_id: b.dataset.rm1 }); await load(); toast('예약을 지웠어요') } catch (e) { toast(say(e)) } })
   $('.jobs').querySelectorAll('details').forEach(d => d.ontoggle = () => opened[d.open ? 'add' : 'delete'](d.dataset.s))
   $('.jobs').querySelectorAll('[data-cont]').forEach(b => b.onclick = () => { cont = b.dataset.cont; go('chat'); threadUI(); $('.box textarea').focus() })
   $('.jobs').querySelectorAll('[data-join]').forEach(b => b.onclick = async () => { const p = prevJob(S.jobs.find(j => j.id === b.dataset.join)); b.disabled = true; try { await api.rpc('join_job', { p_job: b.dataset.join, p_into: p.id }); toast('‘' + p.title + '’ 업무로 합쳤어요'); load() } catch (e) { toast(say(e)); b.disabled = false } })
@@ -437,10 +539,11 @@ function team() {
   $('.team').innerHTML = `<div class="wrap">${S.devices.length ? gather(ad) : ''}<h2>연결</h2>
   ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
   ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
-  ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) ? 'soft' : ''}" data-pc>${S.devices.some(d => !d.visit) ? '다른 PC에 설치하기' : '이 PC에 설치하기'}</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}윈도우 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
+  ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) || MAC ? 'soft' : ''}" data-pc>윈도우에 설치</button><button class="btn ${S.devices.some(d => !d.visit) || !MAC ? 'soft' : ''}" data-mac>맥에 설치</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}일할 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 막히면 <a href="guide.html#pc" target="_blank" rel="noopener">가이드북</a>을 보세요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
   ${S.devices.length ? '' : gather(ad)}
   <h2>AI</h2><p class="hint" style="margin-top:6px">체크를 끄면 그 AI는 쉬고, 다른 AI가 대신 일해요.</p>
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
+  ${isDemo ? '' : usageList()}
   ${!isDemo && ad ? S.ais.filter(a => a.enabled && !S.devices.some(d => d.engines.includes(a.key))).map(a => `<div class="dev"><div><b>${esc(a.name)} 앱에서 부르기</b><span>${esc(a.name)} 앱이 15분마다 들러서 맡은 일을 해요. 예약 작업을 할 수 있는 앱만 돼요.</span></div><button class="btn soft" data-iv="${esc(a.key)}">초대 글 복사</button></div>`).join('') : ''}
   ${!isDemo && ad ? `<details class="add" data-na ${adding ? 'open' : ''}><summary>다른 AI 연결하기</summary>
     <h3>내 PC에서 일하는 AI</h3><p class="hint">누르면 켜져 있는 PC에 연결 창이 떠요. 로그인은 각 회사 화면에서 하고, 키는 그 PC에만 암호화해서 저장해요. 단톡방에는 올라오지 않아요.</p>
@@ -456,7 +559,7 @@ function team() {
   ${ad ? `<details class="add"><summary>새 역할 만들기</summary><form data-nr><label class="field"><span>역할 이름</span><input name="n" maxlength="12" required placeholder="예: 번역"></label><label class="field"><span>맡길 AI</span><select name="e">${Object.entries(E).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></label><label class="field"><span>하는 일</span><textarea name="d" maxlength="1000" required style="min-height:90px" placeholder="예: 상세페이지 문구를 영어와 일본어로 옮긴다"></textarea></label><div class="row"><button class="btn">역할 만들기</button></div></form></details>` : ''}
   <h2>우리 회사 기준</h2><form data-g><label class="field"><span>방 이름</span><input name="n" maxlength="40" required value="${esc(S.workspace.name)}" ${dis}></label>
   <label class="field"><span>모든 AI가 먼저 읽는 내용</span><textarea name="g" maxlength="8000" placeholder="예: 무엇을 파는 회사인지, 말투, 쓰면 안 되는 표현, 가격과 목표" ${dis}>${esc(S.workspace.guide)}</textarea></label>${ad ? '<div class="row"><button class="btn">기준 저장</button></div>' : ''}</form>
-  <h2>계정</h2>${rooms.length > 1 ? `<label class="field"><span>다른 방으로 이동</span><select data-ws>${rooms.map(r => `<option value="${r.id}" ${r.id === ws ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` : ''}<div class="row"><button class="btn soft" data-new>새 방 만들기</button>${isDemo || APP ? '' : '<button class="btn soft" data-in-app>앱으로 설치</button>'}${isDemo ? '' : '<button class="btn soft" data-lk>다른 기기에서 열 주소 복사</button>'}<button class="btn text" data-out>로그아웃</button></div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">저장소: ${esc(cfg.url.replace('https://', ''))}. 휴대폰에서는 복사한 주소를 열고 로그인하면 돼요.</p>`}</div>`
+  <h2>계정</h2>${rooms.length > 1 ? `<label class="field"><span>다른 방으로 이동</span><select data-ws>${rooms.map(r => `<option value="${r.id}" ${r.id === ws ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` : ''}<div class="row"><button class="btn soft" data-new>새 방 만들기</button>${isDemo || APP ? '' : '<button class="btn soft" data-in-app>앱으로 설치</button>'}${isDemo ? '' : '<button class="btn soft" data-lk>다른 기기에서 열 주소 복사</button>'}<a class="btn soft" href="guide.html" target="_blank" rel="noopener" style="display:inline-grid;place-items:center;text-decoration:none">가이드북</a><button class="btn text" data-out>로그아웃</button></div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">저장소: ${esc(cfg.url.replace('https://', ''))}. 휴대폰에서는 복사한 주소를 열고 로그인하면 돼요.</p>`}</div>`
   const T = $('.team'), act = (fn, ok) => async e => { const b = e.currentTarget; b.disabled = true; try { await fn(b); if (ok) toast(ok); await load() } catch (x) { toast(say(x)) } finally { b.disabled = false } }
   const save = (k, d) => { const r = S.roles.find(r => r.key === k), n = { ...r, ...d }; return api.rpc('save_role', { p_ws: ws, p_key: k, p_engine: n.engine, p_duties: n.duties, p_enabled: n.enabled }) }
   T.querySelectorAll('[data-r]').forEach(x => x.onchange = act(b => save(b.dataset.r, { engine: b.value }), '담당 AI를 바꿨어요'))
@@ -486,7 +589,7 @@ function team() {
     } catch (e) { toast(say(e)) } finally { b.disabled = false }
   })
   const cc = $('[data-cc]', T); if (cc) cc.onclick = () => copy(`${cfg.url} ${cfg.key} ${code}`, '복사했어요. PC 연결 프로그램 창에 붙여 넣으세요')
-  const pf = $('[data-pc]', T); if (pf) pf.onclick = act(pcFile, '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요')
+  const pf = $('[data-pc]', T); if (pf) { pf.onclick = act(() => pcFile(false), '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요'); $('[data-mac]', T).onclick = act(() => pcFile(true), '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요') }
   const na = $('[data-na]', T); if (na) {
     na.ontoggle = () => adding = na.open
     na.querySelectorAll('[data-kd]').forEach(b => b.onclick = async () => { b.disabled = true; try { const pc = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: b.dataset.kd }); toast(pc + '에 입력 창이 곧 떠요') } catch (e) { toast(say(e)) } finally { b.disabled = false } })
