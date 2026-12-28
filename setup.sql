@@ -4,6 +4,13 @@ begin;
 -- Supabase SQL Editor에 전체를 붙여 넣고 한 번 실행한다.
 -- 모든 쓰기는 아래 함수로만 한다. 표에 직접 쓸 수 있는 권한은 없다.
 
+-- 업데이트 파일을 받을 때만 쓴다. 켤 수 없는 곳이면 글을 붙여 넣는 방법으로 업데이트한다
+create schema if not exists extensions;
+do $$ begin
+  create extension if not exists http with schema extensions;
+exception when others then null;
+end $$;
+
 create table public.workspaces (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) between 1 and 40),
@@ -193,6 +200,7 @@ create table public.devices (
   visit int not null default 0,          -- 0은 PC, 그보다 크면 그 분마다 들르는 AI
   todo text not null default '',         -- 단톡방 창에서 누른 일: 이 PC에 새 AI 연결 창이나 폴더 창 열기
   folders jsonb,                         -- PC에서 고른 폴더의 이름만. 전체 위치는 PC에만 둔다
+  cloud boolean not null default false,  -- PC가 꺼져 있을 때 대신 일하는 서버
   ver int not null default 0             -- PC 연결 프로그램의 버전
 );
 create table public.pair_codes (
@@ -345,6 +353,12 @@ language sql stable security definer set search_path = '' as $$
   from public.members m join public.workspaces w on w.id = m.workspace_id where m.user_id = auth.uid()
 $$;
 
+-- 저장소 버전. 업데이트 파일마다 하나씩 올린다
+create function public.x_ver() returns int
+language sql stable set search_path = '' as $$
+  select 9;
+$$;
+
 -- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
 create function public.x_job_json(j public.jobs) returns jsonb
 language sql stable security definer set search_path = '' as $$
@@ -362,7 +376,7 @@ begin
   if public.my_role(p_ws) is null then raise exception 'no_permission'; end if;
   return jsonb_build_object(
     'workspace', (select jsonb_build_object('id', id, 'name', name, 'guide', guide, 'draft', guide_draft) from public.workspaces where id = p_ws),
-    'me', public.my_role(p_ws), 'v', 7,
+    'me', public.my_role(p_ws), 'v', public.x_ver(),
     'recent', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'status', status, 'at', at, 'pinned', pinned) order by pinned desc, at desc), '[]') from (
         select * from public.jobs k where workspace_id = p_ws and not hidden and not exists (select 1 from public.steps g where g.job_id = k.id and g.kind in ('gather','merge')) order by pinned desc, at desc limit 60) q),
     'browser', (select browser from public.workspaces where id = p_ws), 'pcfiles', (select pcfiles from public.workspaces where id = p_ws),
@@ -374,7 +388,7 @@ begin
     'notes', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'engine', engine, 'body', body, 'ok', ok) order by ok, id desc), '[]') from (select * from public.notes where workspace_id = p_ws order by ok, id desc limit 200) q),
     'picks', (select coalesce(jsonb_agg(to_jsonb(k) - 'workspace_id' order by topic), '[]') from public.picks k where workspace_id = p_ws),
     'roles', (select jsonb_agg(to_jsonb(r) - 'workspace_id' order by sort) from public.roles r where workspace_id = p_ws),
-    'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'engines', engines, 'folders', folders, 'ver', ver,
+    'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'engines', engines, 'folders', folders, 'ver', ver, 'cloud', cloud,
         'visit', visit, 'online', last_seen > now() - make_interval(mins => case when visit > 0 then visit * 2 + 5 else 3 end) or exists (select 1 from public.steps q where q.device_id = d.id
             and q.status = 'running' and q.started_at > now() - interval '65 minutes'), 'last_seen', last_seen) order by last_seen desc), '[]')
         from public.devices d where workspace_id = p_ws),
@@ -859,7 +873,7 @@ end $$;
 create function public.w_claim(p_token text, p_ais jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare d public.devices; s public.steps; j public.jobs; r public.roles; ws public.workspaces;
-        have text[]; eng text; maker text; p text; it jsonb; prior text; team text; talk text; help text := ''; t0 int; past text; more text; op record; att jsonb; chr boolean := false; br boolean := false; fds text[]; pcx boolean := false; pf boolean := false;
+        have text[]; eng text; maker text; p text; it jsonb; prior text; team text; talk text; help text := ''; t0 int; past text; more text; op record; att jsonb; chr boolean := false; br boolean := false; fds text[]; pcx boolean := false; pf boolean := false; cl boolean := false; outs jsonb;
 begin
   d := public.x_device(p_token);
   -- 들르는 AI는 자기 이름으로 온 일만 가져간다
@@ -880,14 +894,19 @@ begin
   end loop;
   have := array(select key from public.ais where workspace_id = d.workspace_id and enabled
     and key in (select value->>'key' from jsonb_array_elements(case when jsonb_typeof(p_ais) = 'array' then p_ais else '[]' end)) order by sort);
-  update public.devices set last_seen = now(), engines = case when d.visit > 0 then engines else have end where id = d.id;
+  cl := d.visit = 0 and exists (select 1 from jsonb_array_elements(case when jsonb_typeof(p_ais) = 'array' then p_ais else '[]' end) where value->>'cloud' = 'true');
+  update public.devices set last_seen = now(), cloud = cl, engines = case when d.visit > 0 then engines else have end where id = d.id;
   perform public.x_due(d.workspace_id);
   if cardinality(have) = 0 then return null; end if;
 
   -- 이 PC가 새 일을 찾는데 하던 일이 남아 있으면 중간에 꺼졌던 것이다. 다시 대기로 돌린다
   update public.steps set status = 'queued', device_id = null
     where workspace_id = d.workspace_id and status = 'running'
-      and (device_id = d.id or started_at < now() - interval '70 minutes');
+      and (device_id = d.id or started_at < now() - interval '70 minutes'
+        -- 일하던 PC가 꺼졌으면 오래 기다리지 않고 다른 쪽이 이어받는다
+        or exists (select 1 from public.devices v where v.id = device_id and v.visit = 0 and v.ver >= 9 and v.last_seen < now() - interval '5 minutes'));
+  -- 서버는 PC가 꺼져 있을 때만 일한다. PC에서는 폴더와 크롬까지 쓸 수 있다
+  if cl and exists (select 1 from public.devices v where v.workspace_id = d.workspace_id and v.visit = 0 and not v.cloud and cardinality(v.engines) > 0 and v.last_seen > now() - interval '90 seconds') then return null; end if;
 
   -- 한 작업공간에서 PC는 한 번에 하나씩만. 들르는 AI는 PC와 따로 일한다
   perform pg_advisory_xact_lock(hashtextextended(d.workspace_id::text, 7));
@@ -918,7 +937,7 @@ begin
   select st.* into s from public.steps st join public.jobs jb on jb.id = st.job_id
     where st.workspace_id = d.workspace_id and st.status = 'queued' and jb.status = 'open' and st.not_before <= now()
       and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))
-    and st.engine <> '' and (st.kind <> 'gather' or st.engine = any(have))  -- 기록 정리는 본인만, 다른 업무가 없을 때 한다
+    and st.engine <> '' and (st.kind <> 'gather' or st.engine = any(have) and not (cl and exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit = 0 and not v.cloud)))  -- 기록 정리는 본인만, 다른 업무가 없을 때 한다
       and case when d.visit > 0 then st.engine = any(have) and st.kind not in ('bid','gather')
         -- 들르는 AI의 일은 올 때까지 기다린다. 두 번 거르거나 급한 일이면 PC의 AI가 대신한다
         else st.engine = any(have) or st.topic is distinct from '의견' and (coalesce((select e.say from public.steps e where e.job_id = jb.id and e.say <> '' order by e.seq desc limit 1), jb.request) ~ '(급하|급해|급한|급히|당장|지금 바로)' or not exists (
@@ -971,6 +990,9 @@ begin
 
   select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'type', type, 'size', size) order by created_at) into att from (select f.* from public.files f join public.messages m on m.id = f.message_id
     where m.job_id = s.job_id and f.ready order by f.created_at desc limit 20) q;
+  -- 이 업무의 앞 단계를 다른 컴퓨터가 했으면 그 결과 파일도 받아 이어서 한다
+  select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'type', type, 'size', size) order by created_at) into outs from (select f.* from public.files f join public.steps e on e.id = f.step_id
+    where e.job_id = s.job_id and e.device_id is distinct from d.id and f.ready order by f.created_at desc limit 20) q;
 
   p := '너는 "' || ws.name || '" 단톡방에서 일하는 AI "' || s.speaker || '"다. 한국어로 답한다.' || E'\n'
     || '맡은 일: ' || coalesce(r.duties, (select string_agg(duties, ' ') from public.roles where workspace_id = ws.id and engine = s.engine and key <> 'leader'), '요청받은 일을 한다.') || E'\n'
@@ -991,6 +1013,9 @@ begin
     || case when past is not null then E'\n## 이 업무의 지난 결과\n' || past || E'\n' else '' end
     || case when prior is not null then E'\n## 앞 담당들의 결과\n' || prior || E'\n' else '' end;
 
+  if cl and s.kind in ('plan','work','ask','report') and s.topic is distinct from '의견' then
+    p := p || E'\n## 지금 일하는 곳\n사람의 PC가 꺼져 있어 늘 켜진 서버에서 일한다. PC의 폴더와 크롬(로그인한 사이트)은 지금 쓸 수 없다. 글, 조사, 공개된 링크, 붙인 파일로 할 수 있는 일은 끝까지 한다. 꼭 PC가 있어야 하는 부분만 "PC를 켜고 이어서 말해 주세요"라고 한 줄로 안내한다.\n';
+  end if;
   if br then
     p := p || E'\n## 브라우저\n이 PC의 크롬을 직접 쓸 수 있다 (mcp__claude-in-chrome 도구, ToolSearch로 불러온다). 링크가 다른 방법으로 안 열리거나, 로그인해야 보이거나, 사이트에서 직접 눌러야 끝나는 일이면 네가 판단해서 쓴다. 글과 자료만으로 되는 일에는 쓰지 않는다.\n'
       || E'- 허락이 필요하면 도구를 쓸 때 단톡방에 저절로 물어본다. 거절되거나 답이 없으면 다른 길을 찾지 말고 멈춘다.\n'
@@ -1073,7 +1098,7 @@ begin
       || E'\n다음 업무에도 쓸 새로운 사실이나 결정을 알게 됐을 때만, 맨 끝에 "[공유] 한 문장" 형식으로 최대 3줄 적는다. 이미 기준에 있는 내용, 추측, 고객 개인정보는 적지 않는다.';
   end if;
 
-  return jsonb_build_object('browser', br, 'pc', pf,
+  return jsonb_build_object('browser', br, 'pc', pf, 'outs', coalesce(outs, '[]'),
     -- 내려받은 기록이 없고 저장된 정리도 없으면, 이 방에서 한 일이라도 읽고 정리하게 한다
     'history', case when s.kind = 'gather' and not exists (select 1 from public.intakes where workspace_id = ws.id and engine = eng and trim(body) <> '') then (
       select string_agg(t, E'\n\n' order by c) from (select t, c, sum(char_length(t)) over (order by c desc) n from (
@@ -1340,7 +1365,8 @@ declare d public.devices;
 begin
   perform public.x_need(p_ws, true);
   if p_kind !~ '^[a-z]{2,12}$' then raise exception 'bad_name'; end if;
-  select * into d from public.devices where workspace_id = p_ws and visit = 0 and last_seen > now() - interval '3 minutes' order by last_seen desc limit 1;
+  select * into d from public.devices where workspace_id = p_ws and visit = 0 and last_seen > now() - interval '3 minutes' and (not cloud or p_kind = 'update')
+    order by case when p_kind = 'update' then ver else 0 end, last_seen desc limit 1;
   if d.id is null then raise exception 'pc_off'; end if;
   update public.devices set todo = p_kind where id = d.id;
   return d.name;
@@ -1433,6 +1459,40 @@ begin
   perform public.x_need(p_ws, true);
   update public.workspaces set pcfiles = p_on where id = p_ws;
 end $$;
+-- 버튼으로 하는 저장소 업데이트. 정해진 주소의 다음 버전 파일만 받아 실행한다. 앱이 보낸 글은 실행하지 않는다
+create function public.db_update(p_ws uuid, p_name text, p_sha text) returns int
+language plpgsql security definer set search_path = '' as $$
+declare r record; q text; n int; v int;
+begin
+  perform public.x_need(p_ws, true);
+  -- 이 저장소를 처음 만든 방의 관리자만 할 수 있다
+  if p_ws is distinct from (select id from public.workspaces order by created_at, id limit 1) then raise exception 'no_permission'; end if;
+  if coalesce(p_name, '') !~ '^[0-9]{3}_[a-z]{1,20}$' then raise exception 'bad_name'; end if;
+  perform pg_advisory_xact_lock(7009);
+  n := left(p_name, 3)::int;
+  if n <= public.x_ver() then return public.x_ver(); end if;
+  if n <> public.x_ver() + 1 then raise exception 'bad_name'; end if;
+  begin
+    select status, content into r from extensions.http_get('https://eunbyeol1112.github.io/ai-room/db/' || p_name || '.sql');
+  exception when others then raise exception 'update_fail'; end;
+  -- 중간에 깨지거나 앱이 본 것과 다른 파일이면 멈춘다
+  if r.status is distinct from 200 or encode(sha256(convert_to(r.content, 'UTF8')), 'hex') is distinct from lower(p_sha) then raise exception 'update_fail'; end if;
+  q := regexp_replace(regexp_replace(r.content, '\nbegin;\n', E'\n'), '\ncommit;\s*$', E'\n');
+  set local search_path = public, extensions;
+  execute q;
+  set local search_path = '';
+  execute 'select public.x_ver()' into v;  -- 방금 바뀐 값을 새로 읽는다
+  if v is distinct from n then raise exception 'update_fail'; end if;
+  return n;
+end $$;
+-- 오래 걸리는 일을 하는 동안에도 켜져 있다고 알린다
+create function public.w_beat(p_token text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare d public.devices;
+begin
+  d := public.x_device(p_token);
+  update public.devices set last_seen = now() where id = d.id;
+end $$;
 create function public.w_folders(p_token text, p_names jsonb, p_ver int default 0) returns void
 language plpgsql security definer set search_path = '' as $$
 declare d public.devices;
@@ -1520,11 +1580,11 @@ end $$;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function public.my_role(uuid), public.create_workspace(text), public.my_workspaces(), public.room_state(uuid, bigint), public.room_rev(uuid),
   public.send_message(uuid, text, uuid, uuid[]), public.file_new(uuid, text, text, int), public.file_put(uuid, int, text), public.file_get(uuid, uuid, int),
-  public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.join_job(uuid, uuid), public.job_view(uuid, uuid), public.search_jobs(uuid, text, timestamptz), public.set_job(uuid, text, boolean, boolean), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
+  public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.db_update(uuid, text, text), public.join_job(uuid, uuid), public.job_view(uuid, uuid), public.search_jobs(uuid, text, timestamptz), public.set_job(uuid, text, boolean, boolean), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
   public.save_role(uuid, text, text, text, boolean), public.add_role(uuid, text, text, text),
   public.remove_role(uuid, text), public.set_pick(uuid, text, text), public.save_intake(uuid, text, text),
   public.gather_start(uuid), public.merge_intakes(uuid), public.set_note(bigint, boolean), public.set_ai(uuid, text, boolean), public.make_pair_code(uuid), public.make_visit_code(uuid, text), public.add_app_ai(uuid, text), public.pc_add_ai(uuid, text), public.remove_device(uuid) to authenticated;
-grant execute on function public.w_pair(text, text), public.w_todo(text), public.w_usage(text, text, jsonb), public.w_folders(text, jsonb, int), public.w_ask(text, uuid, text, text, text, uuid), public.w_answer(text, uuid, boolean), public.w_file(text, uuid, int), public.w_file_new(text, uuid, text, text, int), public.w_file_put(text, uuid, int, text), public.w_claim(text, jsonb), public.w_finish(text, uuid, text, text, jsonb, text),
+grant execute on function public.w_pair(text, text), public.w_beat(text), public.w_todo(text), public.w_usage(text, text, jsonb), public.w_folders(text, jsonb, int), public.w_ask(text, uuid, text, text, text, uuid), public.w_answer(text, uuid, boolean), public.w_file(text, uuid, int), public.w_file_new(text, uuid, text, text, int), public.w_file_put(text, uuid, int, text), public.w_claim(text, jsonb), public.w_finish(text, uuid, text, text, jsonb, text),
   public.visit_join(text), public.visit_work(text), public.visit_done(text, uuid, text), public.visit_share(text, text) to anon;
 
 -- 새 글과 진행 상황을 화면에 바로 보낸다

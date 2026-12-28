@@ -37,7 +37,7 @@ function findServer() {
 
 // ---------- 서버 ----------
 let sb = null
-const MSG = { bad_file: '파일을 올리지 못했어요. 한 개에 20MB까지, 한 번에 10개까지 보낼 수 있어요.', file_gone: '보관 기간이 지나 지워진 파일이에요. PC의 업무 폴더에는 남아 있을 수 있어요.', bad_time: '날짜와 시간을 다시 확인해 주세요. 지난 시간은 예약할 수 없어요.',  busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
+const MSG = { update_fail: '저절로 업데이트하지 못했어요. 아래 방법으로 해 주세요.', bad_file: '파일을 올리지 못했어요. 한 개에 20MB까지, 한 번에 10개까지 보낼 수 있어요.', file_gone: '보관 기간이 지나 지워진 파일이에요. PC의 업무 폴더에는 남아 있을 수 있어요.', bad_time: '날짜와 시간을 다시 확인해 주세요. 지난 시간은 예약할 수 없어요.',  busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
   invalid_credentials: '이메일이나 비밀번호가 맞지 않아요.', user_already_exists: '이미 가입한 이메일이에요. 로그인해 주세요.', email_not_confirmed: '메일로 받은 확인 링크를 먼저 눌러 주세요.', weak_password: '비밀번호를 8자 이상으로 정해 주세요.' }
 const say = e => MSG[e?.code] || Object.entries(MSG).find(([k]) => (e?.message || '').includes(k))?.[1] || '연결이 불안정해요. 잠시 뒤 다시 시도해 주세요.'
 const api = isDemo ? window.AIROOM_MOCK : {
@@ -436,13 +436,20 @@ function usageList() {
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
 // 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
-const PC_V = 8, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s]]
+const PC_V = 9, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9]]
 const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
+// 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
+const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
+const dbText = async n => { const r = await fetch('db/' + n + '.sql', { cache: 'no-cache' }); if (!r.ok) throw new Error('update_fail'); return r.text() }
+let updHand = false
 const oldPc = () => S.devices.filter(d => !d.visit && (d.ver || 0) < PC_V)
 function updUI() {
   if (isDemo || S.me !== 'admin') return ''
-  const db = oldDb(), pc = db.length ? [] : oldPc(), ref = (cfg.url.match(/\/\/([a-z0-9]{20})\./) || [])[1]
-  return !db.length && !pc.length ? '' : `<section class="first upd"><h2>업데이트가 있어요</h2>${db.length ? `<p class="hint">새 기능을 쓰려면 내 저장소도 한 번 업데이트해야 해요. 대화와 자료는 그대로 남아요.</p><ol class="how"><li>[업데이트 글 복사]를 눌러요.</li><li><a href="https://supabase.com/dashboard/project/${esc(ref || '_')}/sql/new" target="_blank" rel="noopener">내 저장소의 SQL 편집기</a>를 열어 붙여 넣고 Run을 눌러요. 확인 창이 뜨면 Run query를 눌러요.</li><li>이 화면을 새로 고쳐요. 이미 업데이트한 뒤에는 다시 실행하지 마세요.</li></ol><div class="row"><button class="btn" data-udb>업데이트 글 복사</button></div>`
+  const all = oldDb(), auto = S.v >= 9 && !updHand, up = oldPc().filter(d => d.ver >= 8), wake = up.filter(d => !d.online)
+  if (auto && (all.length || up.length) && (all.length || wake.length < up.length || !oldPc().some(d => d.ver < 8)))
+    return `<section class="first upd"><h2>업데이트가 있어요</h2><p class="hint">대화와 자료는 그대로 남아요. ${wake.length ? '꺼져 있는 PC(' + esc(wake.map(d => d.name).join(', ')) + ')는 켠 뒤에 한 번 더 누르면 돼요.' : 'PC 프로그램은 하던 일이 끝난 뒤 저절로 다시 켜져요.'}</p><div class="row"><button class="btn" data-uall ${!all.length && wake.length === up.length ? 'disabled' : ''}>업데이트</button></div></section>`
+  const db = all, pc = db.length ? [] : oldPc(), ref = (cfg.url.match(/\/\/([a-z0-9]{20})\./) || [])[1]
+  return !db.length && !pc.length ? '' : `<section class="first upd"><h2>업데이트가 있어요</h2>${db.length ? `<p class="hint">${updHand ? '저절로 하지 못했어요. 아래 방법으로 해 주세요.' : '이번 한 번만 이렇게 하면, 다음부터는 버튼 하나로 끝나요.'} 대화와 자료는 그대로 남아요.</p><ol class="how"><li>[업데이트 글 복사]를 눌러요.</li><li><a href="https://supabase.com/dashboard/project/${esc(ref || '_')}/sql/new" target="_blank" rel="noopener">내 저장소의 SQL 편집기</a>를 열어 붙여 넣고 Run을 눌러요. 확인 창이 뜨면 Run query를 눌러요.</li><li>이 화면을 새로 고쳐요. 이미 업데이트한 뒤에는 다시 실행하지 마세요.</li></ol><div class="row"><button class="btn" data-udb>업데이트 글 복사</button></div>`
     : pc.map(d => `<div class="dev"><div><b>${esc(d.name)}의 PC 연결 프로그램</b><span>${d.ver ? d.online ? '누르면 PC가 새 버전을 받아 저절로 다시 켜져요. 하던 일이 있으면 끝난 뒤에 해요.' : 'PC를 켜면 업데이트할 수 있어요.' : '설치 파일을 새로 받아, 압축 안의 파일을 전에 쓰던 폴더에 덮어쓰면 저절로 다시 켜져요. 다음부터는 버튼 한 번으로 돼요.'}</span></div>${d.ver ? `<button class="btn" data-upc ${d.online ? '' : 'disabled'}>업데이트</button>` : '<button class="btn soft" data-uzw>윈도우</button><button class="btn soft" data-uzm>맥</button>'}</div>`).join('')}</section>`
 }
 function nextStep() {
@@ -485,8 +492,8 @@ function draw() {
   $('.top h1').textContent = S.workspace.name
   E = Object.fromEntries(S.ais.map(a => [a.key, a.name]))
   const act = S.ais.filter(a => a.enabled).map(a => a.key)
-  const pcs = S.devices.filter(d => !d.visit), on = pcs.some(d => d.online), pc = $('.pc'); pc.classList.toggle('on', on)
-  $('span', pc).textContent = on ? 'PC 연결됨' : pcs.length ? 'PC 꺼짐' : 'PC 연결하기'
+  const pcs = S.devices.filter(d => !d.visit), on = pcs.some(d => d.online), mine = pcs.some(d => d.online && !d.cloud), pc = $('.pc'); pc.classList.toggle('on', on)
+  $('span', pc).textContent = mine ? 'PC 연결됨' : on ? '서버가 일해요' : pcs.length ? 'PC 꺼짐' : 'PC 연결하기'
   const runs = S.jobs.flatMap(j => j.steps).filter(s => s.status === 'running')
   const open = S.jobs.filter(j => j.status === 'open').length
   const wait = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
@@ -537,7 +544,7 @@ function jobs() {
     return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (s.topic === '의견' ? '의견' : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online && !d.visit)
-  if (!put('.jobs', `<div class="wrap"><h2>${solo ? '진행 과정' : '업무'}</h2>${solo ? '' : `${S.recent ? '<button type="button" class="btn soft finder" data-find1>업무 검색</button>' : ''}${plansUI()}`}${wait ? '<p class="empty">PC가 꺼져 있어서 PC에서 하는 일은 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${list.length ? list.map(j => `<article class="job" id="j${j.id}"><header><h3>${S.recent && !solo ? `<button type="button" data-open="${j.id}">${esc(j.title)}</button>` : esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
+  if (!put('.jobs', `<div class="wrap"><h2>${solo ? '진행 과정' : '업무'}</h2>${solo ? '' : `${S.recent ? '<button type="button" class="btn soft finder" data-find1>업무 검색</button>' : ''}${plansUI()}`}${wait ? '<p class="empty">PC가 꺼져 있어서 기다리고 있어요. PC를 켜면 순서대로 해요. PC 없이도 일하게 하려면 [설정]의 [PC가 꺼져 있어도 쓰기]를 보세요.</p>' : ''}${list.length ? list.map(j => `<article class="job" id="j${j.id}"><header><h3>${S.recent && !solo ? `<button type="button" data-open="${j.id}">${esc(j.title)}</button>` : esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
   <ol class="flow">${j.steps.map(line).join('')}${j.pending ? `<li class="said"><p>${esc(j.pending)}</p><span>하던 일이 끝나면 이어서 해요</span></li>` : ''}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : real(j) && !solo ? `<div class="row"><button class="btn soft" data-cont="${j.id}">이어서 말하기</button>${prevJob(j) ? `<button class="btn soft" data-join="${j.id}">앞 업무에 합치기</button>` : ''}</div>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
   $('.jobs').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openJob(b.dataset.open)); const f1 = $('.jobs [data-find1]'); if (f1) f1.onclick = find
   wireFiles($('.jobs')); const pb = $('.jobs [data-plan]'); if (pb) pb.onclick = () => plan()
@@ -613,27 +620,30 @@ function gather(ad) {
   const ing = S.jobs.some(j => j.status === 'open' && j.steps.some(s => s.kind === 'gather'))
   return `<details class="first" data-ga ${open ? 'open' : ''}><summary><h2>업무 정보 모으기</h2></summary><p class="hint">AI마다 해온 업무와 알고 있는 내용이 달라요. 각 AI가 자기 기록을 끝까지 읽고 직접 정리하면, 서로 찾아 읽고 이어서 일할 수 있어요.</p>
   <ol class="how"><li>AI 앱의 설정에서 내 데이터를 내려받아요.</li><li>PC 작업 폴더의 [각자 기록]에서 그 AI 이름 폴더에 받은 파일을 그대로 넣어요.</li><li>아래 버튼을 눌러요. 기록이 많으면 오래 걸리고, 한도가 차면 쉬었다가 이어서 해요. 파일을 안 넣으면 이 단톡방에서 한 일만으로 정리해요.</li></ol>
-  <div class="row"><button class="btn" data-gs ${ing ? 'disabled' : ''}>${ing ? '각자 정리하는 중' : 'AI들에게 정리 맡기기'}</button>${S.devices.some(d => !d.visit && d.online && d.folders) ? '<button class="btn soft" data-rec>PC에서 기록 폴더 열기</button>' : ''}</div>
+  <div class="row"><button class="btn" data-gs ${ing ? 'disabled' : ''}>${ing ? '각자 정리하는 중' : 'AI들에게 정리 맡기기'}</button>${S.devices.some(d => !d.visit && !d.cloud && d.online && d.folders) ? '<button class="btn soft" data-rec>PC에서 기록 폴더 열기</button>' : ''}</div>
   ${isDemo ? '' : gatherState()}
   <p class="hint">PC 없이 하려면 앱에 아래 질문을 보내고 받은 답을 붙여 넣으세요. 앱이 떠올린 내용만 담겨서 빠지는 일이 있을 수 있어요.</p>
   <div class="row"><button class="btn soft" data-cp>질문 복사하기</button></div>
   ${S.ais.filter(a => a.enabled).map(a => `<label class="field"><span>${esc(a.name)}가 아는 업무 ${S.intakes[a.key] ? '<small>저장됨</small>' : ''}</span><textarea data-in="${esc(a.key)}" maxlength="40000" style="min-height:84px" placeholder="정리가 끝나면 여기에 들어와요. 직접 붙여 넣어도 돼요">${esc(S.intakes[a.key] || '')}</textarea></label>`).join('')}
   <div class="row"><button class="btn" data-mg ${run || !n ? 'disabled' : ''}>${run ? '팀장이 합치는 중' : '하나로 합치기'}</button></div></details>`
 }
+// PC가 꺼져 있을 때 대신 일할 서버
+const cloudUI = ad => isDemo || !ad || S.v < 9 || S.devices.some(d => d.cloud) ? '' : `<details class="add" data-cl ${cloudOpen ? 'open' : ''}><summary>PC가 꺼져 있어도 쓰기</summary><p class="hint" style="margin-top:8px">늘 켜져 있는 작은 서버를 하나 빌려 연결하면, PC가 꺼져 있을 때 클로드와 GPT가 거기서 일해요. PC를 켜면 다시 PC에서 일해요. 서버에서는 PC 폴더와 크롬은 못 써요.</p><ol class="how"><li>서버를 하나 만들어요. 우분투, 메모리 4GB면 돼요. <a href="guide.html#server" target="_blank" rel="noopener">만드는 법과 요금</a></li><li>아래 버튼을 누르고, 서버의 검은 창에 붙여 넣은 뒤 Enter를 눌러요.</li><li>나오는 주소를 열어 클로드와 GPT에 로그인해요.</li></ol><div class="row"><button class="btn" data-sv>연결 명령 복사</button></div><p class="hint" style="margin-top:8px">명령은 10분 동안 한 번만 쓸 수 있어요. 다른 사람에게 보내지 마세요.</p></details>`
+let cloudOpen = false
 function team() {
   if (!S) return
   const ad = S.me === 'admin', dis = ad ? '' : 'disabled'
   $('.team').innerHTML = `<div class="wrap">${updUI()}${S.devices.length ? gather(ad) : ''}<h2>연결</h2>
-  ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
+  ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.cloud ? (d.online ? '켜짐, PC가 꺼져 있을 때 대신 일해요' : '꺼짐') : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
   ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
   ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) || MAC ? 'soft' : ''}" data-pc>윈도우에 설치</button><button class="btn ${S.devices.some(d => !d.visit) || !MAC ? 'soft' : ''}" data-mac>맥에 설치</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}일할 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 막히면 <a href="guide.html#pc" target="_blank" rel="noopener">가이드북</a>을 보세요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
-  ${S.devices.length ? '' : gather(ad)}
+  ${cloudUI(ad)}${S.devices.length ? '' : gather(ad)}
   <h2>AI</h2><p class="hint" style="margin-top:6px">체크를 끄면 그 AI는 쉬고, 다른 AI가 대신 일해요.</p>
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
   ${isDemo ? '' : usageList()}
   ${isDemo || S.browser === undefined ? '' : `<label class="dev"><div><b>필요하면 크롬으로 직접 일하기</b><span>클로드가 막힌 링크를 열거나 사이트를 조작해요. 사이트마다 먼저 묻고, 올리기나 저장은 그때마다 승인받아요. PC의 크롬에 Claude in Chrome 확장 프로그램이 있어야 해요. <a href="guide.html#site" target="_blank" rel="noopener">연결하는 법</a></span></div><input type="checkbox" data-br ${S.browser ? 'checked' : ''} ${dis} aria-label="크롬으로 직접 일하기"></label>`}
   ${isDemo || S.pcfiles === undefined ? '' : `<label class="dev"><div><b>필요하면 컴퓨터 폴더 쓰기</b><span>클로드와 GPT가 PC의 파일을 찾아 읽고 결과를 저장해요. 고르지 않은 폴더는 먼저 묻고, 있는 파일을 바꾸거나 옮길 때는 매번 승인받아요. 파일을 지우지는 않아요.</span></div><input type="checkbox" data-pf ${S.pcfiles ? 'checked' : ''} ${dis} aria-label="컴퓨터 폴더 쓰기"></label>
-  ${S.pcfiles ? S.devices.filter(d => !d.visit && d.folders).map(d => `<div class="dev"><div><b>묻지 않고 쓰는 폴더</b><span>${d.folders.length ? d.folders.map(esc).join(', ') : '아직 없어요. 자주 쓰는 폴더를 골라 두면 매번 묻지 않아요.'}</span></div>${ad ? `<button class="btn soft" data-fd ${d.online ? '' : 'disabled'}>PC에서 폴더 고르기</button>` : ''}</div>`).join('') : ''}`}
+  ${S.pcfiles ? S.devices.filter(d => !d.visit && !d.cloud && d.folders).map(d => `<div class="dev"><div><b>묻지 않고 쓰는 폴더</b><span>${d.folders.length ? d.folders.map(esc).join(', ') : '아직 없어요. 자주 쓰는 폴더를 골라 두면 매번 묻지 않아요.'}</span></div>${ad ? `<button class="btn soft" data-fd ${d.online ? '' : 'disabled'}>PC에서 폴더 고르기</button>` : ''}</div>`).join('') : ''}`}
   ${!isDemo && ad ? S.ais.filter(a => a.enabled && !S.devices.some(d => d.engines.includes(a.key))).map(a => `<div class="dev"><div><b>${esc(a.name)} 앱에서 부르기</b><span>${esc(a.name)} 앱이 15분마다 들러서 맡은 일을 해요. 예약 작업을 할 수 있는 앱만 돼요.</span></div><button class="btn soft" data-iv="${esc(a.key)}">초대 글 복사</button></div>`).join('') : ''}
   ${!isDemo && ad ? `<details class="add" data-na ${adding ? 'open' : ''}><summary>다른 AI 연결하기</summary>
     <h3>내 PC에서 일하는 AI</h3><p class="hint">누르면 켜져 있는 PC에 연결 창이 떠요. 로그인은 각 회사 화면에서 하고, 키는 그 PC에만 암호화해서 저장해요. 단톡방에는 올라오지 않아요.</p>
@@ -663,7 +673,15 @@ function team() {
     const rc = $('[data-rec]', T); if (rc) rc.onclick = act(async () => { const pc = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'record' }); toast(pc + '에 기록 폴더가 곧 열려요') })
     $('[data-mg]', T).onclick = act(() => api.rpc('merge_intakes', { p_ws: ws }).then(() => setTimeout(team, 300)), '팀장에게 맡겼어요')
   }
-  const ud = $('[data-udb]', T); if (ud) ud.onclick = act(async () => { const l = await Promise.all(oldDb().map(async n => { const r = await fetch('db/' + n + '.sql', { cache: 'no-cache' }); if (!r.ok) throw 0; return r.text() })); await copy(l.join('\n'), '업데이트 글을 복사했어요. SQL 편집기에 붙여 넣으세요') })
+  const cd = $('[data-cl]', T); if (cd) cd.ontoggle = () => cloudOpen = cd.open
+  const sv = $('[data-sv]', T); if (sv) sv.onclick = act(async () => { const c = await api.rpc('make_pair_code', { p_ws: ws }); await copy(`curl -fsSL ${location.origin + location.pathname.replace(/[^/]*$/, '')}server.sh | sudo bash -s -- ${pack(cfg)} ${c}`, '복사했어요. 서버의 검은 창에 붙여 넣으세요') })
+  const ua = $('[data-uall]', T); if (ua) ua.onclick = act(async b => {
+    b.textContent = '업데이트하는 중'
+    try { for (const n of oldDb()) await api.rpc('db_update', { p_ws: ws, p_name: n, p_sha: await hex(await dbText(n)) }) } catch (e) { updHand = true; setTimeout(team, 100); throw e }
+    rev = null; await load(); const pc = oldPc().some(d => d.ver >= 8 && d.online); if (pc) await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'update' })
+    toast(pc ? '업데이트했어요. PC는 1분쯤 뒤에 다시 켜져요' : '업데이트했어요'); setTimeout(team, 300)
+  })
+  const ud = $('[data-udb]', T); if (ud) ud.onclick = act(async () => { const l = await Promise.all(oldDb().map(dbText)); await copy(l.join('\n'), '업데이트 글을 복사했어요. SQL 편집기에 붙여 넣으세요') })
   T.querySelectorAll('[data-upc]').forEach(x => x.onclick = act(async () => { const n = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'update' }); toast(n + '이 새 버전을 받아요. 1분쯤 걸려요') }))
   T.querySelectorAll('[data-uzw],[data-uzm]').forEach(x => x.onclick = act(() => pcFile('uzm' in x.dataset), '받았어요. 압축 안의 파일을 전에 쓰던 폴더에 덮어쓰세요'))
   const dr = $('[data-dr]', T); if (dr) dr.onsubmit = async e => { e.preventDefault(); try { await api.rpc('save_workspace', { p_ws: ws, p_name: S.workspace.name, p_guide: dr.g.value }); gatherOpen = false; toast('저장했어요. 이제 이 기준으로 일해요'); await load(); team() } catch (x) { toast(say(x)) } }

@@ -29,7 +29,7 @@ footer{margin-top:64px;background:var(--sky);padding:44px 24px 56px;text-align:c
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{nav,.btn,.cp{display:none}section{break-inside:auto}}
 </style></head><body>
 <header><h1>AI 단톡방 가이드북</h1><p>내가 쓰는 클로드, GPT, 제미나이를 한 방에 모아 일을 시키는 방법이에요. 이 순서대로 하면 나만의 단톡방이 생겨요.</p><a class="btn" href="./">단톡방 만들러 가기</a><figure class=""><img src="guide-chat.webp" width="1888" height="1216" alt="AI들이 서로 자료를 주고받으며 빵집 신메뉴 소개 글을 완성한 단톡방 화면"></figure></header>
-<div class="wrap"><nav aria-label="차례"><a href="#ready">준비물</a><a href="#store">1. 내 저장소</a><a href="#room">2. 방과 앱</a><a href="#pc">3. PC 연결</a><a href="#ai">4. AI 연결</a><a href="#know">5. 업무 정보</a><a href="#ask">일 시키는 법</a><a href="#site">사이트 작업</a><a href="#folder">컴퓨터 폴더</a><a href="#fix">안 될 때</a><a href="#safe">꼭 지킬 것</a></nav><main>
+<div class="wrap"><nav aria-label="차례"><a href="#ready">준비물</a><a href="#store">1. 내 저장소</a><a href="#room">2. 방과 앱</a><a href="#pc">3. PC 연결</a><a href="#ai">4. AI 연결</a><a href="#know">5. 업무 정보</a><a href="#ask">일 시키는 법</a><a href="#site">사이트 작업</a><a href="#folder">컴퓨터 폴더</a><a href="#server">PC 없이 쓰기</a><a href="#fix">안 될 때</a><a href="#safe">꼭 지킬 것</a></nav><main>
 
 <section id="ready"><h2>준비물</h2><p>지금 쓰는 AI 계정과 컴퓨터 한 대면 돼요.</p>
 <ul><li><b>컴퓨터:</b> 윈도우 10이나 11, 또는 macOS 14 이상. AI는 이 컴퓨터에서 일하니까 일하는 동안 켜져 있어야 해요.</li>
@@ -107,6 +107,14 @@ footer{margin-top:64px;background:var(--sky);padding:44px 24px 56px;text-align:c
 <h3>이렇게 시켜 보세요</h3><ul class="say"><li><button type="button" data-copy>바탕 화면에서 견적서 찾아서 금액만 정리해 줘</button><span>이름으로 찾아 읽어요.</span></li><li><button type="button" data-copy>이 결과를 문서 폴더에 엑셀로 저장해 줘</button><span>파일을 만들어 넣어요.</span></li><li><button type="button" data-copy>다운로드 폴더의 사진을 날짜별로 정리해 줘</button><span>옮길 목록을 먼저 보여 줘요.</span></li></ul>
 <div class="note"><b>읽은 파일은 AI 회사로 보내져요:</b> 고객 개인정보가 든 폴더는 고르지 마세요. GPT에게는 정해진 폴더만 보라고 지시하지만, GPT 프로그램 자체는 다른 파일도 읽을 수 있어요. 민감한 자료가 많은 컴퓨터라면 [설정]에서 GPT를 쉬게 하거나 다른 컴퓨터에 연결하세요.</div></section>
 
+<section id="server"><h2>PC가 꺼져 있어도 쓰기</h2><p>클로드와 GPT는 내 PC에서 일해요. PC가 꺼지면 휴대폰에서는 대화 보기, 검색, 할 일 남기기만 돼요. 늘 켜져 있는 작은 컴퓨터(서버)를 인터넷에서 빌려 연결하면, PC가 꺼져 있을 때 서버에서 이어서 일해요. PC를 켜면 다시 PC에서 해요.</p>
+<h3>서버 고르기</h3><p>우분투, 메모리 4GB인 서버면 어디 것이든 돼요. 요금은 2026년 12월에 확인한 값이니 가입할 때 다시 보세요.</p>
+<div class="tw"><table><tr><th>서버</th><th>요금</th><th>알아 둘 점</th></tr><tr><td><a href="https://www.oracle.com/kr/cloud/free/" target="_blank" rel="noopener">오라클 클라우드 무료</a></td><td>무료</td><td>카드 등록이 필요해요. 자리가 없어 못 만들 때가 많고, 별로 안 쓰면 회수될 수 있어요.</td></tr><tr><td><a href="https://lightsail.aws.amazon.com/" target="_blank" rel="noopener">아마존 라이트세일</a></td><td>4GB 월 24달러</td><td>서울 지역을 고를 수 있어요. 안 쓰면 삭제해야 요금이 멈춰요.</td></tr></table></div>
+<p>클로드와 GPT는 지금 쓰는 구독으로 로그인하니 따로 요금이 나오지 않아요. 한도는 PC와 같이 써요.</p>
+<h3>연결하기</h3><ol class="do"><li><b>서버를 만들어요.</b> 운영체제는 Ubuntu 24.04, 메모리는 4GB 이상을 골라요.</li><li><b>서버의 검은 창을 열어요.</b> 라이트세일은 서버를 누르고 [Connect using SSH]를 누르면 웹 화면에 떠요.</li><li><b>단톡방 [설정]의 [PC가 꺼져 있어도 쓰기]에서 [연결 명령 복사]를 눌러요.</b> 검은 창에 붙여 넣고 Enter를 눌러요. 10분 안에 해야 해요.</li><li><b>클로드와 GPT에 로그인해요.</b> 나온 주소를 열어 평소 쓰는 계정으로 허용해요. GPT는 ChatGPT 보안 설정에서 기기 코드 로그인을 먼저 켜야 해요.</li><li><b>[설정]에 [늘 켜진 서버]가 켜짐으로 보이면 끝이에요.</b></li></ol>
+<h3>서버에서 되는 일과 안 되는 일</h3><ul><li><b>돼요:</b> 글, 기획, 조사, 공개된 링크 읽기, 붙인 파일로 일하기, 예약한 업무.</li><li><b>안 돼요:</b> PC 폴더의 파일, 로그인한 크롬 작업. PC를 켜고 이어서 말하면 돼요.</li></ul>
+<div class="note"><b>서버도 내 계정으로 로그인된 컴퓨터예요:</b> 서버 접속 정보를 다른 사람에게 주지 마세요. 그만 쓸 때는 [설정]에서 연결을 해제하고 서버를 삭제하세요.</div></section>
+
 <section id="fix"><h2>안 될 때</h2>
 <div class="tw"><table><tr><th>이럴 때</th><th>이렇게 하세요</th></tr>
 <tr><td>오른쪽 위에 [PC 꺼짐]이라고 나와요</td><td>윈도우는 '시작하기'를 다시 두 번 눌러요. 맥은 다시 로그인하거나 '시작하기'를 다시 열어요. 절전 모드에서는 일하지 않으니 전원 설정에서 절전을 꺼 두세요.</td></tr>
@@ -120,7 +128,7 @@ footer{margin-top:64px;background:var(--sky);padding:44px 24px 56px;text-align:c
 <tr><td>크롬을 쓸 수 없다고 해요</td><td>크롬이 켜져 있는지, 확장 프로그램이 단톡방에 연결한 것과 같은 클로드 계정인지 봐요. 그다음 크롬을 완전히 껐다가 다시 켜요.</td></tr>
 <tr><td>AI가 파일을 못 읽었대요</td><td>API 키로 연결한 AI는 글 파일만 읽어요. 사진과 PDF는 클로드나 GPT에게 맡겨요.</td></tr>
 <tr><td>화면이 예전 그대로예요</td><td>새로고침해요. 앱으로 설치했다면 완전히 닫았다가 다시 열어요.</td></tr></table></div>
-<h3>업데이트하기</h3><p>앱 화면은 저절로 새로워져요. 저장소와 PC 연결 프로그램은 각자 것이라 직접 업데이트해요. 새 기능이 나오면 [메인]에 [업데이트하기]가 떠요. 누르고 안내대로 하면 돼요. 대화와 자료는 그대로 남아요.</p>
+<h3>업데이트하기</h3><p>앱 화면은 저절로 새로워져요. 저장소와 PC 연결 프로그램은 각자 것이라, 새 기능이 나오면 [메인]에 [업데이트하기]가 떠요. [업데이트]를 누르면 저장소와 PC가 같이 바뀌어요. 2026년 12월 28일 이전에 설치했다면 처음 한 번만 글을 붙여 넣는 방법으로 해요. 화면에 순서가 나와요. 대화와 자료는 그대로 남아요.</p>
 <h3>그래도 안 되면 AI에게 물어보기</h3><p>기록 파일의 마지막 부분을 같이 보여 주면 원인을 찾기 쉬워요. 윈도우는 '시작하기'가 있는 폴더의 <b>log.txt</b>예요. 맥은 Finder에서 [이동], [폴더로 이동]을 누르고 <b>~/Library/Application Support/AIRoom/app</b>을 열면 있어요.</p>
 <pre id="ask1">AI 단톡방을 쓰다가 막혔어. 터미널을 잘 모르니까 쉬운 말로, 한 번에 하나씩 알려 줘.
 
