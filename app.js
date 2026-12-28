@@ -441,16 +441,25 @@ const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] :
 // 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
 const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
 const dbText = async n => { const r = await fetch('db/' + n + '.sql', { cache: 'no-cache' }); if (!r.ok) throw new Error('update_fail'); return r.text() }
-let updHand = false
+let updHand = false, updWait = false
 const oldPc = () => S.devices.filter(d => !d.visit && !d.wake && (d.ver || 0) < PC_V)
+// 저장소를 고치고 돌아왔는지 보다가, 끝났으면 PC까지 이어서 업데이트한다
+async function dbWait(n = 0) {
+  if (n > 240) return void (updWait = false)
+  await new Promise(r => setTimeout(r, 4000)); rev = null; await load()
+  if (oldDb().length) return dbWait(n + 1)
+  updWait = updHand = false; let pc = false
+  try { if (oldPc().some(d => d.ver >= 8 && d.online)) { await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'update' }); pc = true } } catch {}
+  toast(pc ? '저장소를 업데이트했어요. PC는 1분쯤 뒤에 다시 켜져요' : '저장소를 업데이트했어요'); if (tab === 'team') team()
+}
 function updUI() {
   if (isDemo || S.me !== 'admin') return ''
   const all = oldDb(), auto = S.v >= 9 && !updHand, up = oldPc().filter(d => d.ver >= 8), wake = up.filter(d => !d.online)
   if (auto && (all.length || up.length) && (all.length || wake.length < up.length || !oldPc().some(d => d.ver < 8)))
     return `<section class="first upd"><h2>업데이트가 있어요</h2><p class="hint">대화와 자료는 그대로 남아요. ${wake.length ? '꺼져 있는 PC(' + esc(wake.map(d => d.name).join(', ')) + ')는 켠 뒤에 한 번 더 누르면 돼요.' : 'PC 프로그램은 하던 일이 끝난 뒤 저절로 다시 켜져요.'}</p><div class="row"><button class="btn" data-uall ${!all.length && wake.length === up.length ? 'disabled' : ''}>업데이트</button></div></section>`
   const db = all, pc = db.length ? [] : oldPc(), ref = (cfg.url.match(/\/\/([a-z0-9]{20})\./) || [])[1]
-  return !db.length && !pc.length ? '' : `<section class="first upd"><h2>업데이트가 있어요</h2>${db.length ? `<p class="hint">${updHand ? '저절로 하지 못했어요. 아래 방법으로 해 주세요.' : '이번 한 번만 이렇게 하면, 다음부터는 버튼 하나로 끝나요.'} 대화와 자료는 그대로 남아요.</p><ol class="how"><li>[업데이트 글 복사]를 눌러요.</li><li><a href="https://supabase.com/dashboard/project/${esc(ref || '_')}/sql/new" target="_blank" rel="noopener">내 저장소의 SQL 편집기</a>를 열어 붙여 넣고 Run을 눌러요. 확인 창이 뜨면 Run query를 눌러요.</li><li>이 화면을 새로 고쳐요. 이미 업데이트한 뒤에는 다시 실행하지 마세요.</li></ol><div class="row"><button class="btn" data-udb>업데이트 글 복사</button></div>`
-    : pc.map(d => `<div class="dev"><div><b>${esc(d.name)}의 PC 연결 프로그램</b><span>${d.ver ? d.online ? '누르면 PC가 새 버전을 받아 저절로 다시 켜져요. 하던 일이 있으면 끝난 뒤에 해요.' : 'PC를 켜면 업데이트할 수 있어요.' : '설치 파일을 새로 받아, 압축 안의 파일을 전에 쓰던 폴더에 덮어쓰면 저절로 다시 켜져요. 다음부터는 버튼 한 번으로 돼요.'}</span></div>${d.ver ? `<button class="btn" data-upc ${d.online ? '' : 'disabled'}>업데이트</button>` : '<button class="btn soft" data-uzw>윈도우</button><button class="btn soft" data-uzm>맥</button>'}</div>`).join('')}</section>`
+  return !db.length && !pc.length ? '' : `<section class="first upd"><h2>업데이트가 있어요</h2>${db.length ? `<p class="hint">${updHand ? '저절로 하지 못했어요. 아래 방법으로 해 주세요.' : '이번 한 번만 이렇게 하면, 다음부터는 버튼 하나로 끝나요.'} 대화와 자료는 그대로 남아요.</p><ol class="how"><li>아래 버튼을 눌러요. 글이 복사되고 내 저장소가 새 창으로 열려요. 로그인하라고 하면 로그인해요.</li><li>빈칸에 붙여 넣고(Ctrl+V, 맥은 ⌘V) 초록색 Run을 눌러요. 확인 창이 뜨면 Run query를 눌러요. 글을 고칠 필요는 없어요.</li><li>이 화면으로 돌아오면 저절로 끝나요.</li></ol><div class="row"><button class="btn" data-udb="https://supabase.com/dashboard/project/${esc(ref || '_')}/sql/new">${updWait ? '저장소에서 Run을 누르기를 기다리는 중. 다시 열기' : '복사하고 내 저장소 열기'}</button></div>`
+    : pc.map(d => `<div class="dev"><div><b>${esc(d.name)}의 PC 연결 프로그램</b><span>${d.ver ? d.online ? '누르면 PC가 새 버전을 받아 저절로 다시 켜져요. 하던 일이 있으면 끝난 뒤에 해요.' : 'PC를 켜면 업데이트할 수 있어요.' : '이번만 파일을 새로 받아요. 그 PC에서 압축을 풀고 시작하기를 두 번 누르면 쓰던 것이 저절로 바뀌어요. 다음부터는 버튼 한 번으로 돼요.'}</span></div>${d.ver ? `<button class="btn" data-upc ${d.online ? '' : 'disabled'}>업데이트</button>` : '<button class="btn soft" data-uzw>윈도우</button><button class="btn soft" data-uzm>맥</button>'}</div>`).join('')}</section>`
 }
 function nextStep() {
   const el = $('.next'); if (!el || !S || isDemo) return
@@ -747,9 +756,12 @@ const wn = $('[data-wn]', T); if (wn) wn.onclick = act(async () => {
     rev = null; await load(); const pc = oldPc().some(d => d.ver >= 8 && d.online); if (pc) await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'update' })
     toast(pc ? '업데이트했어요. PC는 1분쯤 뒤에 다시 켜져요' : '업데이트했어요'); setTimeout(team, 300)
   })
-  const ud = $('[data-udb]', T); if (ud) ud.onclick = act(async () => { const l = await Promise.all(oldDb().map(dbText)); await copy(l.join('\n'), '업데이트 글을 복사했어요. SQL 편집기에 붙여 넣으세요') })
+  const ud = $('[data-udb]', T); if (ud) { const txt = Promise.all(oldDb().map(dbText)).then(l => l.join('\n')).catch(() => '')
+    ud.onclick = async () => { const t = await txt; if (!t) return toast('업데이트 글을 받지 못했어요. 새로 고친 뒤 다시 눌러 주세요')
+      if (!await copy(t, '복사했어요. 열린 창의 빈칸에 붙여 넣고 Run을 누르세요')) return
+      window.open(ud.dataset.udb, '_blank', 'noopener'); if (!updWait) { updWait = true; team(); dbWait() } } }
   T.querySelectorAll('[data-upc]').forEach(x => x.onclick = act(async () => { const n = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'update' }); toast(n + '이 새 버전을 받아요. 1분쯤 걸려요') }))
-  T.querySelectorAll('[data-uzw],[data-uzm]').forEach(x => x.onclick = act(() => pcFile('uzm' in x.dataset), '받았어요. 압축 안의 파일을 전에 쓰던 폴더에 덮어쓰세요'))
+  T.querySelectorAll('[data-uzw],[data-uzm]').forEach(x => x.onclick = act(() => pcFile('uzm' in x.dataset), '받았어요. 압축을 풀고 시작하기를 두 번 누르세요'))
   const dr = $('[data-dr]', T); if (dr) dr.onsubmit = async e => { e.preventDefault(); try { await api.rpc('save_workspace', { p_ws: ws, p_name: S.workspace.name, p_guide: dr.g.value }); gatherOpen = false; toast('저장했어요. 이제 이 기준으로 일해요'); await load(); team() } catch (x) { toast(say(x)) } }
   T.querySelectorAll('[data-ok],[data-no]').forEach(x => x.onclick = act(b => api.rpc('set_note', { p_id: +(b.dataset.ok || b.dataset.no), p_keep: !!b.dataset.ok }).then(() => setTimeout(team, 300)), x.dataset.ok ? '이제 모든 AI가 읽어요' : '지웠어요'))
   T.querySelectorAll('[data-pk]').forEach(x => x.onchange = act(b => api.rpc('set_pick', { p_ws: ws, p_topic: b.dataset.pk, p_engine: b.value }), '담당을 바꿨어요'))
