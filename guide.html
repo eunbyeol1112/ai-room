@@ -32,7 +32,7 @@ footer{margin-top:64px;background:var(--sky);padding:44px 24px 56px;text-align:c
 <div class="wrap"><nav aria-label="차례"><a href="#ready">준비물</a><a href="#store">1. 내 저장소</a><a href="#room">2. 방과 앱</a><a href="#pc">3. PC 연결</a><a href="#ai">4. AI 연결</a><a href="#know">5. 업무 정보</a><a href="#ask">일 시키는 법</a><a href="#site">사이트 작업</a><a href="#folder">컴퓨터 폴더</a><a href="#server">PC 없이 쓰기</a><a href="#fix">안 될 때</a><a href="#safe">꼭 지킬 것</a></nav><main>
 
 <section id="ready"><h2>준비물</h2><p>지금 쓰는 AI 계정과 컴퓨터 한 대면 돼요.</p>
-<ul><li><b>컴퓨터:</b> 윈도우 10이나 11, 또는 macOS 14 이상. AI는 이 컴퓨터에서 일하니까 일하는 동안 켜져 있어야 해요.</li>
+<ul><li><b>컴퓨터:</b> 윈도우 10이나 11, 또는 macOS 14 이상. AI는 이 컴퓨터에서 일해요. <a href="#server">꺼져 있을 때는 클로드가 대신</a> 할 수 있어요.</li>
 <li><b>AI 계정 하나 이상:</b> 클로드는 유료 요금제가 필요해요. GPT는 ChatGPT 계정, 제미나이는 구글의 무료 키로도 돼요.</li>
 <li><b>이메일:</b> 내 저장소와 단톡방에 가입할 때 써요.</li></ul>
 <div class="note"><b>비용:</b> 단톡방과 저장소는 무료로 쓸 수 있어요. AI 사용량은 각자 가입한 요금제에서 나가요.</div>
@@ -107,13 +107,11 @@ footer{margin-top:64px;background:var(--sky);padding:44px 24px 56px;text-align:c
 <h3>이렇게 시켜 보세요</h3><ul class="say"><li><button type="button" data-copy>바탕 화면에서 견적서 찾아서 금액만 정리해 줘</button><span>이름으로 찾아 읽어요.</span></li><li><button type="button" data-copy>이 결과를 문서 폴더에 엑셀로 저장해 줘</button><span>파일을 만들어 넣어요.</span></li><li><button type="button" data-copy>다운로드 폴더의 사진을 날짜별로 정리해 줘</button><span>옮길 목록을 먼저 보여 줘요.</span></li></ul>
 <div class="note"><b>읽은 파일은 AI 회사로 보내져요:</b> 고객 개인정보가 든 폴더는 고르지 마세요. GPT에게는 정해진 폴더만 보라고 지시하지만, GPT 프로그램 자체는 다른 파일도 읽을 수 있어요. 민감한 자료가 많은 컴퓨터라면 [설정]에서 GPT를 쉬게 하거나 다른 컴퓨터에 연결하세요.</div></section>
 
-<section id="server"><h2>PC가 꺼져 있어도 쓰기</h2><p>클로드와 GPT는 내 PC에서 일해요. PC가 꺼지면 휴대폰에서는 대화 보기, 검색, 할 일 남기기만 돼요. 늘 켜져 있는 작은 컴퓨터(서버)를 인터넷에서 빌려 연결하면, PC가 꺼져 있을 때 서버에서 이어서 일해요. PC를 켜면 다시 PC에서 해요.</p>
-<h3>서버 고르기</h3><p>우분투, 메모리 4GB인 서버면 어디 것이든 돼요. 요금은 2026년 12월에 확인한 값이니 가입할 때 다시 보세요.</p>
-<div class="tw"><table><tr><th>서버</th><th>요금</th><th>알아 둘 점</th></tr><tr><td><a href="https://www.oracle.com/kr/cloud/free/" target="_blank" rel="noopener">오라클 클라우드 무료</a></td><td>무료</td><td>카드 등록이 필요해요. 자리가 없어 못 만들 때가 많고, 별로 안 쓰면 회수될 수 있어요.</td></tr><tr><td><a href="https://lightsail.aws.amazon.com/" target="_blank" rel="noopener">아마존 라이트세일</a></td><td>4GB 월 24달러</td><td>서울 지역을 고를 수 있어요. 안 쓰면 삭제해야 요금이 멈춰요.</td></tr></table></div>
-<p>클로드와 GPT는 지금 쓰는 구독으로 로그인하니 따로 요금이 나오지 않아요. 한도는 PC와 같이 써요.</p>
-<h3>연결하기</h3><ol class="do"><li><b>서버를 만들어요.</b> 운영체제는 Ubuntu 24.04, 메모리는 4GB 이상을 골라요.</li><li><b>서버의 검은 창을 열어요.</b> 라이트세일은 서버를 누르고 [Connect using SSH]를 누르면 웹 화면에 떠요.</li><li><b>단톡방 [설정]의 [PC가 꺼져 있어도 쓰기]에서 [연결 명령 복사]를 눌러요.</b> 검은 창에 붙여 넣고 Enter를 눌러요. 10분 안에 해야 해요.</li><li><b>클로드와 GPT에 로그인해요.</b> 나온 주소를 열어 평소 쓰는 계정으로 허용해요. GPT는 ChatGPT 보안 설정에서 기기 코드 로그인을 먼저 켜야 해요.</li><li><b>[설정]에 [늘 켜진 서버]가 켜짐으로 보이면 끝이에요.</b></li></ol>
-<h3>서버에서 되는 일과 안 되는 일</h3><ul><li><b>돼요:</b> 글, 기획, 조사, 공개된 링크 읽기, 붙인 파일로 일하기, 예약한 업무.</li><li><b>안 돼요:</b> PC 폴더의 파일, 로그인한 크롬 작업. PC를 켜고 이어서 말하면 돼요.</li></ul>
-<div class="note"><b>서버도 내 계정으로 로그인된 컴퓨터예요:</b> 서버 접속 정보를 다른 사람에게 주지 마세요. 그만 쓸 때는 [설정]에서 연결을 해제하고 서버를 삭제하세요.</div></section>
+<section id="server"><h2>PC가 꺼져 있어도 쓰기</h2><p>클로드 유료 구독이 있으면 추가 요금 없이 돼요. PC가 꺼져 있을 때 단톡방에 일을 시키면, 클로드가 클로드 회사 컴퓨터에서 깨어나 GPT 몫까지 대신 해요. PC를 켜면 다시 PC에서 다 같이 일해요.</p>
+<h3>한 번만 연결하기</h3><p>컴퓨터 화면에서 하는 게 편해요. 10분쯤 걸려요.</p>
+<ol class="do"><li><b>단톡방 [설정]에서 [PC가 꺼져 있어도 쓰기]를 열고 [지시문 복사]를 눌러요.</b></li><li><b><a href="https://claude.ai/code/routines" target="_blank" rel="noopener">클로드 예약 작업</a>에서 새 작업을 만들어요.</b> 이름은 "단톡방", 지시문에는 복사한 글을 붙여 넣어요. 저장소(Repository)를 고르라고 하면 비어 있는 GitHub 저장소를 하나 골라요.</li><li><b>환경의 인터넷 허용(Network access)을 바꿔요.</b> [Limited]를 고르고 허용 주소(Allowed domains)에 단톡방 설정에서 복사한 내 저장소 주소를 넣어요.</li><li><b>시작 조건(Trigger)은 [API]를 골라 만들어요.</b> 나온 주소와 토큰을 단톡방 설정에 넣고 [연결 확인]을 눌러요. 토큰은 한 번만 보여요.</li><li><b>[설정]에 "연결됨"으로 보이면 끝이에요.</b></li></ol>
+<h3>되는 일과 안 되는 일</h3><ul><li><b>돼요:</b> 글, 기획, 조사, 붙인 파일로 일하기, 파일 만들기, 예약한 업무.</li><li><b>안 돼요:</b> PC 폴더의 파일, 로그인한 크롬 작업. PC를 켜고 이어서 말하면 돼요. 인터넷 허용을 [Limited]로 두면 다른 사이트의 링크도 못 열 수 있어요.</li><li><b>조금 느려요:</b> 1분마다 확인해서 깨우니, 답이 오기까지 몇 분 걸려요.</li></ul>
+<div class="note"><b>구독 사용량을 같이 써요:</b> 클로드 한도가 차면 다시 채워질 때까지 쉬어요. 지시문과 토큰에는 내 단톡방을 여는 열쇠가 들어 있으니 다른 사람에게 보내지 마세요. 그만 쓰려면 [설정]에서 연결을 해제해요. 클로드의 예약 작업은 아직 시험 중인 기능이라 화면이 조금 다를 수 있어요.</div></section>
 
 <section id="fix"><h2>안 될 때</h2>
 <div class="tw"><table><tr><th>이럴 때</th><th>이렇게 하세요</th></tr>
