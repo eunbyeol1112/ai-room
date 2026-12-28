@@ -27,14 +27,17 @@ const api = isDemo ? window.AIROOM_MOCK : {
   }
 }
 
-// ---------- 얼굴: 동그라미와 눈만으로 상태를 보여준다 ----------
-// 처음 셋은 정해진 색, 새로 온 AI는 이름에 따라 색이 정해진다
-function look(k) {
-  const B = { claude: '#E8622C', gpt: '#0B8F6A', muse: '#6A4DF0' }, P = ['#1F6FD6', '#C93A6B', '#8A6A00', '#0E8390', '#A2452A', '#55616E']
-  let h = 7; for (const ch of String(k)) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return B[k] || P[h % 6]
+// ---------- 캐릭터: 한 장의 그림(crew.webp)에서 AI와 자세를 골라 보여준다 ----------
+// 처음 셋은 정해진 모습, 새로 온 AI는 들어온 순서대로 남은 모습을 쓴다
+const CREW = ['claude', 'gpt', 'muse'], INK = ['#C2480F', '#0F7657', '#5C3BCB', '#1B5BAA', '#BE3462', '#8A6100', '#0F7780']
+function seat(k) {
+  const i = CREW.indexOf(k); if (i >= 0) return i
+  return 3 + Math.max(0, (S ? S.ais : []).filter(a => !CREW.includes(a.key)).findIndex(a => a.key === k)) % 4
 }
-const face = (k, mode = '') => `<svg class="face ${mode}" viewBox="0 0 48 48" aria-hidden="true" style="--c:${look(k)}"><circle cx="24" cy="24" r="24"/><g>${mode === 'off' ? '<rect x="13" y="24" width="8" height="3" rx="1.5"/><rect x="27" y="24" width="8" height="3" rx="1.5"/>' : '<rect x="15" y="16" width="5.5" height="14" rx="2.75"/><rect x="27.5" y="16" width="5.5" height="14" rx="2.75"/>'}</g></svg>`
+const ink = k => INK[seat(k)]
+const at = (k, mode) => `background-position:${seat(k) / 6 * 100}% ${(mode === 'off' ? 2 : mode === 'work' ? 1 : 0) * 50}%`
+const doll = (k, mode = '') => `<i class="doll ${mode}" style="${at(k, mode)}"></i>`
+const face = (k, mode = '') => `<span class="face ${mode}" style="--c:${ink(k)}" aria-hidden="true">${doll(k, mode)}</span>`
 
 // ---------- 글 표시: 전부 이스케이프한 뒤 간단한 서식만 ----------
 function md(t) {
@@ -64,7 +67,7 @@ function toast(t) { $('.toast')?.remove(); const d = document.createElement('div
 
 // ---------- 처음 화면 ----------
 function gate(html) {
-  app.innerHTML = `<div class="gate"><main><div class="faces">${['claude', 'gpt', 'muse'].map(e => face(e)).join('')}</div>${html}</main></div>`
+  app.innerHTML = `<div class="gate"><main><div class="team3">${CREW.map(e => doll(e)).join('')}</div>${html}</main></div>`
 }
 function login(mode = 'in', err = '') {
   gate(`<h1>${mode === 'in' ? 'AI 단톡방' : '계정 만들기'}</h1><p>클로드, GPT, 뮤즈에게 한 방에서 일을 맡기세요.</p>
@@ -128,7 +131,6 @@ function go(t) {
   $('.body').classList.toggle('two', wide && t === 'chat'); if (t === 'team') team()
 }
 addEventListener('resize', () => $('.shell') && go2())
-const ink = e => look(e)
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
 async function load() {
@@ -158,7 +160,8 @@ function draw() {
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
   put('.crew', `<div>${act.map(e => {
     const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit) ? by[0].visit : 0
-    return `<button class="mate ${w ? 'work' : up ? '' : 'off'}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기">${face(e, w ? 'work' : up ? '' : 'off')}<span><b>${esc(E[e])}</b><small>${w ? esc(run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? v + '분마다 들러요' : up ? '대기 중' : '연결 안 됨'}</small></span></button>` }).join('')}</div>`)
+    const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? v + '분마다 들러요' : up ? '대기 중' : '자리 비움'
+    return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<span><b>${esc(E[e])}</b><small>${esc(t)}</small></span></button>` }).join('')}</div>`)
   put('.chips', S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
   app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (!t.value.includes(a)) t.value = a + t.value; t.focus() })
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
@@ -170,7 +173,7 @@ function draw() {
     if (m.kind === 'system') { h += `<p class="note">${esc(m.body)}</p>`; continue }
     if (m.kind === 'user') { h += `<div class="msg me"><div class="bub">${esc(m.body)}</div><time>${tm}</time></div>`; continue }
     const j = S.jobs.find(j => j.id === m.job_id), many = j && j.steps.length > 1 && m.id === last[j.id]
-    h += `<div class="msg"><div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${md(m.body)}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
+    h += `<div class="msg ai-msg">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${md(m.body)}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
   }
   if (put('.log>div', h) && near) bottom()
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
