@@ -1,7 +1,7 @@
 (() => {
 'use strict'
-const cfg = window.AIROOM || {}
-const isDemo = window.AIROOM_DEMO === true || new URLSearchParams(location.search).has('demo') || !cfg.url
+let cfg = window.AIROOM || {}
+const isDemo = window.AIROOM_DEMO === true || new URLSearchParams(location.search).has('demo')
 const app = document.getElementById('app')
 let E = { claude: '클로드', gpt: 'GPT', muse: '뮤즈' }
 const who = n => n === '팀장' ? 'AI 팀장' : n
@@ -9,9 +9,35 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const $ = (q, el = document) => el.querySelector(q)
 const store = { get(k) { try { return localStorage.getItem('airoom.' + k) } catch { return null } }, set(k, v) { try { localStorage.setItem('airoom.' + k, v) } catch {} } }
 
+// ---------- 저장소 ----------
+// 사람마다 자기 Supabase 저장소를 쓴다. 주소와 공개 키는 이 브라우저에만 기억한다
+const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+function server(url, key) {
+  url = String(url || '').trim().replace(/\/+$/, ''); key = String(key || '').trim()
+  const m = url.match(/^(?:https:\/\/)?([a-z0-9]{20})(?:\.supabase\.co)?(?:\/.*)?$/) || url.match(/^https:\/\/supabase\.com\/dashboard\/project\/([a-z0-9]{20})/)
+  if (m) url = `https://${m[1]}.supabase.co`; else if (!(LOCAL && /^http:\/\/localhost:\d+$/.test(url))) return { err: '저장소 주소를 확인해 주세요. https://○○○.supabase.co 모양이에요.' }
+  let role = ''; try { role = JSON.parse(atob(key.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).role } catch {}
+  if (/^sb_secret_/.test(key) || role === 'service_role') return { err: '이건 비밀 키라서 넣으면 안 돼요. publishable 키를 넣어 주세요.' }
+  if (!(/^sb_publishable_[\w-]+$/.test(key) || role === 'anon' || LOCAL && key)) return { err: 'sb_publishable_ 로 시작하는 공개 키를 넣어 주세요.' }
+  return { url, key }
+}
+const pack = c => btoa(c.url + ' ' + c.key).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const unpack = t => { try { const [u, k] = atob(t.replace(/-/g, '+').replace(/_/g, '/')).split(' '); const c = server(u, k); return c.err ? null : c } catch { return null } }
+let invited = null
+function findServer() {
+  if (cfg.url) return
+  const h = location.hash.match(/^#s=([\w-]+)$/); if (h) { invited = unpack(h[1]); history.replaceState(null, '', location.pathname + location.search) }
+  const saved = unpack(store.get('server') || '')
+  // 저장소를 고르는 화면이 생기기 전부터 쓰던 브라우저는 쓰던 저장소를 그대로 잇는다
+  const old = window.AIROOM_OLD; let had = false; try { had = !!old && !!localStorage.getItem('sb-' + old.url.match(/\/\/([a-z0-9]+)/)[1] + '-auth-token') } catch {}
+  cfg = saved || (had ? old : {})
+  if (cfg.url) store.set('server', pack(cfg))
+  if (invited && invited.url === cfg.url) invited = null
+}
+
 // ---------- 서버 ----------
 let sb = null
-const MSG = { no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
+const MSG = { closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
   invalid_credentials: '이메일이나 비밀번호가 맞지 않아요.', user_already_exists: '이미 가입한 이메일이에요. 로그인해 주세요.', email_not_confirmed: '메일로 받은 확인 링크를 먼저 눌러 주세요.', weak_password: '비밀번호를 8자 이상으로 정해 주세요.' }
 const say = e => MSG[e?.code] || Object.entries(MSG).find(([k]) => (e?.message || '').includes(k))?.[1] || '연결이 불안정해요. 잠시 뒤 다시 시도해 주세요.'
 const api = isDemo ? window.AIROOM_MOCK : {
@@ -29,13 +55,13 @@ const api = isDemo ? window.AIROOM_MOCK : {
 
 // ---------- 캐릭터: 한 장의 그림(crew.webp)에서 AI와 자세를 골라 보여준다 ----------
 // 처음 셋은 정해진 모습, 새로 온 AI는 들어온 순서대로 남은 모습을 쓴다
-const CREW = ['claude', 'gpt', 'muse'], INK = ['#C2480F', '#0F7657', '#5C3BCB', '#1B5BAA', '#BE3462', '#8A6100', '#0F7780']
+const CREW = ['claude', 'gpt', 'muse'], INK = ['#C2480F', '#0F7657', '#5C3BCB', '#1B5BAA', '#BE3462', '#8A6100', '#0F7780', '#334156', '#B53A31', '#4B7322', '#94369A', '#664934']
 function seat(k) {
   const i = CREW.indexOf(k); if (i >= 0) return i
-  return 3 + Math.max(0, (S ? S.ais : []).filter(a => !CREW.includes(a.key)).findIndex(a => a.key === k)) % 4
+  return 3 + Math.max(0, (S ? S.ais : []).filter(a => !CREW.includes(a.key)).findIndex(a => a.key === k)) % (INK.length - 3)
 }
 const ink = k => INK[seat(k)]
-const at = (k, mode) => `background-position:${seat(k) / 6 * 100}% ${(mode === 'off' ? 2 : mode === 'work' ? 1 : 0) * 50}%`
+const at = (k, mode) => `background-position:${seat(k) / (INK.length - 1) * 100}% ${(mode === 'off' ? 2 : mode === 'work' ? 1 : 0) * 50}%`
 const doll = (k, mode = '') => `<i class="doll ${mode}" style="${at(k, mode)}"></i>`
 const face = (k, mode = '') => `<span class="face ${mode}" style="--c:${ink(k)}" aria-hidden="true">${doll(k, mode)}</span>`
 
@@ -61,11 +87,61 @@ function md(t) {
 }
 
 // ---------- 상태 ----------
-let ws = null, S = null, msgs = new Map(), tab = 'chat', unwatch = null, timer = 0, busy = false, again = false, code = null
+let ws = null, S = null, msgs = new Map(), tab = 'home', unwatch = null, timer = 0, busy = false, again = false, code = null
 const opened = new Set()
 function toast(t) { $('.toast')?.remove(); const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 3200) }
 
+// ---------- 앱으로 설치 ----------
+const APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1
+const INAPP = /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent)
+let ask = null
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); ask = e })
+addEventListener('appinstalled', () => { ask = null; store.set('noapp', '1'); $('.getapp')?.remove(); toast('앱을 설치했어요') })
+async function install() {
+  if (ask) { ask.prompt(); await ask.userChoice; ask = null; return }
+  // 아이폰 앱은 사파리와 저장 공간이 달라서, 홈 화면에 넣을 주소에 내 저장소를 함께 적어 둔다
+  if (IOS) { $('link[rel=manifest]')?.remove(); if (cfg.url) history.replaceState(null, '', location.pathname + '#s=' + pack(cfg)) }
+  const steps = INAPP ? ['오른쪽 아래나 위의 메뉴에서 <b>다른 브라우저로 열기</b>를 눌러요.', '열린 브라우저에서 <b>앱으로 설치</b>를 다시 눌러요.']
+    : IOS ? ['사파리의 <b>공유</b> 버튼(네모에서 화살표가 나오는 모양)을 눌러요.', '<b>홈 화면에 추가</b>를 누르고 <b>추가</b>를 눌러요.', '홈 화면의 AI 단톡방을 열고 처음 한 번만 로그인해요.']
+    : /Android/.test(navigator.userAgent) ? ['브라우저 메뉴(⋮)를 눌러요.', '<b>홈 화면에 추가</b>나 <b>앱 설치</b>를 눌러요.']
+    : ['크롬 주소창 오른쪽의 <b>설치</b> 아이콘을 눌러요.', '안 보이면 메뉴(⋮)의 <b>전송, 저장, 공유</b>에서 <b>페이지를 앱으로 설치</b>를 눌러요.']
+  $('dialog')?.remove(); const d = document.createElement('dialog')
+  d.innerHTML = `<h2>앱으로 설치하기</h2><ol class="steps">${steps.map(t => `<li><span>${t}</span></li>`).join('')}</ol><button class="btn">알겠어요</button>`
+  document.body.append(d); $('.btn', d).onclick = () => d.close(); d.onclose = () => d.remove(); d.showModal()
+}
+
 // ---------- 처음 화면 ----------
+const copy = async (t, ok) => { try { await navigator.clipboard.writeText(t); toast(ok); return true } catch { toast('복사하지 못했어요. 다시 눌러 주세요.'); return false } }
+// 저장소에 설치가 됐는지 확인한다. 맞지 않는 토큰을 보내면 설치된 저장소만 bad_token이라고 답한다
+async function checkServer(c) {
+  let r, j; try { r = await fetch(c.url + '/rest/v1/rpc/visit_work', { method: 'POST', headers: { apikey: c.key, 'content-type': 'application/json' }, body: '{"p_token":"x"}' }); j = await r.json() } catch { return '저장소에 닿지 않아요. 주소를 확인하고, Supabase에서 프로젝트가 켜져 있는지 봐 주세요.' }
+  if ((j.message || '').includes('bad_token')) return ''
+  if (r.status === 404) return '저장소는 찾았는데 아직 설치가 안 됐어요. 2번을 먼저 해 주세요.'
+  if (r.status === 401 || r.status === 403) return '공개 키가 이 저장소와 맞지 않아요.'
+  return '저장소가 이상한 답을 보냈어요. 잠시 뒤 다시 해 주세요.'
+}
+function setup(v = {}, err = '') {
+  const L = (u, t) => `<a href="https://supabase.com/dashboard/${u}" target="_blank" rel="noopener">${t}</a>`
+  gate(`<h1>내 저장소 연결</h1><p>대화와 자료는 내 Supabase 저장소에만 쌓여요. 이 단톡방을 만든 사람도 볼 수 없어요. 처음 한 번만 하면 돼요.</p>
+  ${invited ? `<div class="err" role="alert">받은 링크로 <b>${esc(invited.url.replace('https://', ''))}</b> 저장소에 연결하려고 해요. 내 저장소가 맞을 때만 연결하세요.</div>` : ''}
+  <ol class="steps"><li><b>저장소 만들기</b><span>${L('new/_', 'Supabase에서 새 프로젝트')}를 만들어요. 무료이고, 지역은 Seoul을 고르세요.</span></li>
+  <li><b>설치하기</b><span>설치 글을 복사해서 ${L('project/_/sql/new', 'SQL 편집기')}에 붙여 넣고 Run을 눌러요. 확인 창이 뜨면 Run query를 누르세요.</span><button type="button" class="btn soft" data-sql>설치 글 복사</button></li>
+  <li><b>가입 메일 끄기</b><span>${L('project/_/auth/providers', '로그인 설정')}에서 Confirm email을 끄고 저장해요. 나만 쓰는 저장소라 확인 메일이 필요 없어요.</span></li>
+  <li><b>주소와 공개 키 넣기</b><span>${L('project/_/settings/api-keys', '키 화면')}에서 publishable 키를 복사해요. secret 키는 넣지 마세요.</span></li></ol>
+  <form><label class="field"><span>저장소 주소</span><input name="u" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://○○○.supabase.co"></label>
+  <label class="field"><span>공개 키</span><input name="k" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sb_publishable_..."></label>
+  ${err ? `<div class="err" role="alert">${esc(err)}</div>` : ''}<button class="btn">연결하기</button></form>
+  ${cfg.url ? '<button class="btn text" data-back>쓰던 저장소로 돌아가기</button>' : ''}<a class="btn text" href="?demo">먼저 체험해 보기</a>`)
+  const f = $('form'); f.u.value = v.url || invited?.url || ''; f.k.value = v.key || invited?.key || ''
+  if (cfg.url) $('[data-back]').onclick = () => { invited = null; boot() }
+  $('[data-sql]').onclick = async e => { const b = e.currentTarget; b.disabled = true; try { const r = await fetch('setup.sql'); if (!r.ok) throw 0; await copy(await r.text(), '설치 글을 복사했어요. SQL 편집기에 붙여 넣으세요') } catch { toast('설치 글을 불러오지 못했어요.') } b.disabled = false }
+  f.onsubmit = async ev => {
+    ev.preventDefault(); const raw = { url: f.u.value, key: f.k.value }, c = server(raw.url, raw.key); if (c.err) return setup(raw, c.err)
+    $('.btn:not([type])', f).disabled = true; const bad = await checkServer(c); if (bad) return setup(raw, bad)
+    store.set('server', pack(c)); cfg = c; invited = null; boot()
+  }
+}
 function gate(html) {
   app.innerHTML = `<div class="gate"><main><div class="team3">${CREW.map(e => doll(e)).join('')}</div>${html}</main></div>`
 }
@@ -74,7 +150,8 @@ function login(mode = 'in', err = '') {
   <form><label class="field"><span>이메일</span><input name="email" type="email" autocomplete="email" required></label>
   <label class="field"><span>비밀번호</span><input name="pw" type="password" minlength="8" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" required></label>
   ${err ? `<div class="err" role="alert">${esc(err)}</div>` : ''}<button class="btn">${mode === 'in' ? '로그인' : '계정 만들기'}</button></form>
-  <button class="btn text" data-sw>${mode === 'in' ? '계정 만들기' : '이미 계정이 있어요'}</button>`)
+  <button class="btn text" data-sw>${mode === 'in' ? '계정 만들기' : '이미 계정이 있어요'}</button>${isDemo || window.AIROOM ? '' : `<p class="hint" style="margin-top:18px">연결된 저장소: ${esc(cfg.url.replace('https://', ''))} <button type="button" class="btn text" style="margin:0;padding:0 4px;min-height:32px;width:auto" data-sv>바꾸기</button></p>`}`)
+  if ($('[data-sv]')) $('[data-sv]').onclick = () => setup()
   $('[data-sw]').onclick = () => login(mode === 'in' ? 'up' : 'in')
   $('form').onsubmit = async ev => {
     ev.preventDefault(); const f = ev.target, b = $('.btn', f); b.disabled = true
@@ -102,35 +179,76 @@ async function start() {
   } catch (e) { login('in', say(e)) }
 }
 
+// ---------- 태그 ----------
+// 서버와 같은 규칙: 긴 이름부터 찾는다
+const names = () => S ? [...S.roles.filter(r => r.enabled).map(r => ({ n: r.name, e: r.engine, role: true })), ...S.ais.filter(a => a.enabled).map(a => ({ n: a.name, e: a.key }))].sort((a, b) => b.n.length - a.n.length) : []
+const tagRe = () => { const l = names(); return l.length ? new RegExp('@(' + l.map(x => esc(x.n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi') : null }
+const byName = n => names().find(x => esc(x.n).toLowerCase() === n.toLowerCase())
+const tagged = t => { const r = tagRe(); return r ? esc(t).replace(r, (m, n) => `<mark style="--c:${ink(byName(n).e)}">${m}</mark>`) : esc(t) }
+let pick = [], cur = 0
+function tagUI() {
+  const ta = $('.box textarea'); if (!ta || !S) return
+  $('.mirror').innerHTML = tagged(ta.value) + '\n'; $('.mirror').scrollTop = ta.scrollTop
+  const r = tagRe(), hit = r ? [...new Set([...ta.value.matchAll(r)].map(m => byName(esc(m[1])) || byName(m[1])).filter(Boolean).map(x => x.n))] : []
+  $('.to').innerHTML = hit.length ? hit.map(n => { const x = names().find(q => q.n === n); return `<span style="--c:${ink(x.e)}">${face(x.e)}<b>${esc(who(n))}</b>${x.role ? `<small>${esc(E[x.e])}</small>` : ''}</span>` }).join('') + '<i>에게 보내요</i>' : ''
+  app.querySelectorAll('.chips [data-at]').forEach(b => b.setAttribute('aria-pressed', hit.includes(b.dataset.at)))
+  const m = document.activeElement === ta && ta.value.slice(0, ta.selectionStart).match(/(?:^|\s)@([^\s@]{0,20})$/)
+  pick = m ? [...names()].sort((a, b) => !!a.role - !!b.role).filter(x => x.n.toLowerCase().startsWith(m[1].toLowerCase())) : []; cur = Math.min(cur, Math.max(0, pick.length - 1))
+  const p = $('.picks'); p.hidden = !pick.length
+  p.innerHTML = pick.map((x, i) => `<button type="button" role="option" aria-selected="${i === cur}" data-i="${i}">${face(x.e)}<b>${esc(who(x.n))}</b><small>${x.role ? esc(E[x.e]) + ' 담당' : 'AI'}</small></button>`).join('')
+  p.querySelectorAll('[data-i]').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => choose(+b.dataset.i) })
+  p.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
+}
+function choose(i) {
+  const ta = $('.box textarea'), at = ta.selectionStart, a = ta.value.slice(0, at).replace(/@[^\s@]*$/, '@' + pick[i].n + ' '), rest = ta.value.slice(at).replace(/^ /, '')
+  ta.value = a + rest; cur = 0; ta.focus(); ta.setSelectionRange(a.length, a.length); ta.oninput()
+}
+
 // ---------- 방 ----------
 async function enter(id) {
-  ws = id; store.set('ws', id); msgs.clear(); S = null; tab = 'chat'; code = null; unwatch?.()
+  ws = id; store.set('ws', id); msgs.clear(); S = null; tab = 'home'; code = null; unwatch?.()
   app.innerHTML = `<div class="shell">
-  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}</nav>
+  <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}</nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
-  <div class="body"><section class="pane chat" aria-label="단톡방"><div class="crew"></div><div class="log" tabindex="0"><div></div></div>
-    <form class="say"><div><div class="chips"></div><div class="box"><textarea aria-label="지시 입력" placeholder="AI 팀에게 할 일을 적어 주세요" maxlength="4000" rows="1"></textarea><button class="btn">보내기</button></div></div></form></section>
+  <div class="body"><section class="pane home" aria-label="메인"><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="log" tabindex="0"><div></div></div>
+    <form class="say"><div><div class="chips"></div><div class="to" aria-live="polite"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box"><div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="AI 팀에게 할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab))
+  if ($('.getapp')) { $('[data-app]').onclick = install; $('[data-noapp]').onclick = () => { store.set('noapp', '1'); $('.getapp').remove(); seats() } }
   const ta = $('.box textarea'), f = $('.say')
-  const fit = () => { ta.style.height = '46px'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px' }
+  const fit = () => { ta.style.height = '46px'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px'; tagUI() }
   ta.oninput = fit
-  ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); f.requestSubmit() } }
+  ta.onscroll = () => { $('.mirror').scrollTop = ta.scrollTop }; ta.onclick = ta.onfocus = tagUI; ta.onblur = () => { $('.picks').hidden = true }
+  ta.onkeydown = e => {
+    if (pick.length && !$('.picks').hidden && !e.isComposing) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); cur = (cur + (e.key === 'ArrowDown' ? 1 : pick.length - 1)) % pick.length; return tagUI() }
+      if (e.key === 'Enter' && !e.shiftKey || e.key === 'Tab') { e.preventDefault(); return choose(cur) }
+      if (e.key === 'Escape') { e.preventDefault(); $('.picks').hidden = true; return }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); f.requestSubmit() } }
   f.onsubmit = async e => {
     e.preventDefault(); const t = ta.value.trim(), b = $('.box .btn'); if (!t || b.disabled) return
     b.disabled = true
     try { await api.rpc('send_message', { p_ws: ws, p_body: t }); ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
   }
-  go('chat'); await load(); bottom(); team()
+  go('home'); await load(); seats(); team()
   unwatch = api.watch(ws, () => load())
 }
 function go(t) {
   tab = t; const wide = matchMedia('(min-width:1000px)').matches
   app.querySelectorAll('.nav [data-tab]').forEach(b => b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'))
-  for (const k of ['chat', 'jobs', 'team']) $('.pane.' + k).classList.toggle('show', k === t)
+  for (const k of ['home', 'chat', 'jobs', 'team']) $('.pane.' + k).classList.toggle('show', k === t)
   $('.body').classList.toggle('two', wide && t === 'chat'); if (t === 'team') team()
+  if (t === 'home') seats(); if (t === 'chat') bottom()
 }
-addEventListener('resize', () => $('.shell') && go2())
+// 메인: 몇 명이든 한 화면에 다 들어가는 가장 큰 크기로 앉힌다
+function seats() {
+  const c = $('.crew'), n = c?.querySelectorAll('.mate').length; if (!n || !c.clientWidth) return
+  const W = c.clientWidth - 24, H = c.clientHeight - 20; let best = { s: 0, k: 1 }
+  for (let k = 1; k <= n; k++) { const r = Math.ceil(n / k), s = Math.min(W / k - 8, H / r - (H / r < 150 ? 40 : 56), 270); if (s > best.s - 3) best = { s, k } }
+  c.style.setProperty('--s', Math.floor(best.s) + 'px'); c.style.setProperty('--k', best.k); c.classList.toggle('mini', best.s < 104)
+}
+addEventListener('resize', () => { if ($('.shell')) { go2(); if (tab === 'home') seats() } })
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
 async function load() {
@@ -158,12 +276,12 @@ function draw() {
   const wait = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
   put('.nav [data-tab=team]', '우리 팀' + (wait ? `<span class="count">${wait}</span>` : ''))
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
-  put('.crew', `<div>${act.map(e => {
+  if (put('.crew', `<div>${act.map(e => {
     const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit) ? by[0].visit : 0
-    const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? v + '분마다 들러요' : up ? '대기 중' : '자리 비움'
-    return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<span><b>${esc(E[e])}</b><small>${esc(t)}</small></span></button>` }).join('')}</div>`)
+    const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? '부르면 와요' : up ? '대기 중' : '자리 비움'
+    return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small></button>` }).join('')}</div>`)) seats()
   put('.chips', S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
-  app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (!t.value.includes(a)) t.value = a + t.value; t.focus() })
+  app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (tab !== 'chat') go('chat'); if (!t.value.includes(a)) t.value = a + t.value; t.focus(); t.oninput() })
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
   let day = '', h = ''; const last = {}
   for (const m of msgs.values()) if (m.kind === 'ai') last[m.job_id] = Math.max(last[m.job_id] || 0, m.id)
@@ -171,9 +289,9 @@ function draw() {
     const d = new Date(m.created_at), dd = d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' }), tm = d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })
     if (dd !== day) { h += `<p class="day">${dd}</p>`; day = dd }
     if (m.kind === 'system') { h += `<p class="note">${esc(m.body)}</p>`; continue }
-    if (m.kind === 'user') { h += `<div class="msg me"><div class="bub">${esc(m.body)}</div><time>${tm}</time></div>`; continue }
+    if (m.kind === 'user') { h += `<div class="msg me"><div class="bub">${tagged(m.body)}</div><time>${tm}</time></div>`; continue }
     const j = S.jobs.find(j => j.id === m.job_id), many = j && j.steps.length > 1 && m.id === last[j.id]
-    h += `<div class="msg ai-msg">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${md(m.body)}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
+    h += `<div class="msg ai-msg" style="--c:${ink(m.engine)}">${face(m.engine)}<div class="who" style="color:${ink(m.engine)}">${esc(who(m.speaker))}${m.speaker === E[m.engine] ? '' : `<small>${esc(E[m.engine] || '')}</small>`}</div><div class="bub">${md(m.body)}</div>${many ? `<button class="go" data-job="${j.id}"><b>${esc(j.title)}</b> 진행 과정 보기</button>` : ''}<time>${tm}</time></div>`
   }
   if (put('.log>div', h) && near) bottom()
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
@@ -270,8 +388,8 @@ function team() {
   const ad = S.me === 'admin', dis = ad ? '' : 'disabled'
   $('.team').innerHTML = `<div class="wrap">${S.devices.length ? gather(ad) : ''}<h2>연결</h2>
   ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
-  ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span></div>` : ''}
-  ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드 만들기'}</button></div>` : ''}
+  ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
+  ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드 만들기'}</button>${isDemo ? '' : '<a class="btn soft" href="pc.zip" download>PC 연결 프로그램 받기</a>'}</div>` : ''}
   ${S.devices.length ? '' : gather(ad)}
   <h2>AI</h2><p class="hint" style="margin-top:6px">PC에서 add-ai.cmd를 실행하면 다른 AI를 더 연결할 수 있어요. 연결되면 여기에 저절로 나타나요.</p>
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
@@ -284,7 +402,7 @@ function team() {
   ${ad ? `<details class="add"><summary>새 역할 만들기</summary><form data-nr><label class="field"><span>역할 이름</span><input name="n" maxlength="12" required placeholder="예: 번역"></label><label class="field"><span>맡길 AI</span><select name="e">${Object.entries(E).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></label><label class="field"><span>하는 일</span><textarea name="d" maxlength="1000" required style="min-height:90px" placeholder="예: 상세페이지 문구를 영어와 일본어로 옮긴다"></textarea></label><div class="row"><button class="btn">역할 만들기</button></div></form></details>` : ''}
   <h2>우리 회사 기준</h2><form data-g><label class="field"><span>방 이름</span><input name="n" maxlength="40" required value="${esc(S.workspace.name)}" ${dis}></label>
   <label class="field"><span>모든 AI가 먼저 읽는 내용</span><textarea name="g" maxlength="8000" placeholder="예: 무엇을 파는 회사인지, 말투, 쓰면 안 되는 표현, 가격과 목표" ${dis}>${esc(S.workspace.guide)}</textarea></label>${ad ? '<div class="row"><button class="btn">기준 저장</button></div>' : ''}</form>
-  <h2>계정</h2>${rooms.length > 1 ? `<label class="field"><span>다른 방으로 이동</span><select data-ws>${rooms.map(r => `<option value="${r.id}" ${r.id === ws ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` : ''}<div class="row"><button class="btn soft" data-new>새 방 만들기</button><button class="btn text" data-out>로그아웃</button></div></div>`
+  <h2>계정</h2>${rooms.length > 1 ? `<label class="field"><span>다른 방으로 이동</span><select data-ws>${rooms.map(r => `<option value="${r.id}" ${r.id === ws ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` : ''}<div class="row"><button class="btn soft" data-new>새 방 만들기</button>${isDemo || APP ? '' : '<button class="btn soft" data-in-app>앱으로 설치</button>'}${isDemo ? '' : '<button class="btn soft" data-lk>다른 기기에서 열 주소 복사</button>'}<button class="btn text" data-out>로그아웃</button></div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">저장소: ${esc(cfg.url.replace('https://', ''))}. 휴대폰에서는 복사한 주소를 열고 로그인하면 돼요.</p>`}</div>`
   const T = $('.team'), act = (fn, ok) => async e => { const b = e.currentTarget; b.disabled = true; try { await fn(b); if (ok) toast(ok); await load() } catch (x) { toast(say(x)) } finally { b.disabled = false } }
   const save = (k, d) => { const r = S.roles.find(r => r.key === k), n = { ...r, ...d }; return api.rpc('save_role', { p_ws: ws, p_key: k, p_engine: n.engine, p_duties: n.duties, p_enabled: n.enabled }) }
   T.querySelectorAll('[data-r]').forEach(x => x.onchange = act(b => save(b.dataset.r, { engine: b.value }), '담당 AI를 바꿨어요'))
@@ -313,12 +431,19 @@ function team() {
       catch { $('.manual', T)?.remove(); const x = document.createElement('textarea'); x.className = 'manual'; x.readOnly = true; x.value = t; x.style.minHeight = '260px'; b.closest('.dev').after(x); x.select(); toast('아래 글을 직접 복사해 주세요') }
     } catch (e) { toast(say(e)) } finally { b.disabled = false }
   })
+  const cc = $('[data-cc]', T); if (cc) cc.onclick = () => copy(`${cfg.url} ${cfg.key} ${code}`, '복사했어요. PC 연결 프로그램 창에 붙여 넣으세요')
+  const ia = $('[data-in-app]', T); if (ia) ia.onclick = install
+  const lk = $('[data-lk]', T); if (lk) lk.onclick = () => copy(location.origin + location.pathname + '#s=' + pack(cfg), '주소를 복사했어요')
   if (ad) $('[data-code]', T).onclick = async () => { try { code = await api.rpc('make_pair_code', { p_ws: ws }); team() } catch (e) { toast(say(e)) } }
   $('[data-g]', T).onsubmit = async e => { e.preventDefault(); const f = e.target; try { await api.rpc('save_workspace', { p_ws: ws, p_name: f.n.value, p_guide: f.g.value }); const r = rooms.find(r => r.id === ws); if (r) r.name = f.n.value; toast('기준을 저장했어요'); load() } catch (x) { toast(say(x)) } }
   const w = $('[data-ws]', T); if (w) w.onchange = () => enter(w.value)
   $('[data-new]', T).onclick = () => { unwatch?.(); clearTimeout(timer); makeRoom() }
   $('[data-out]', T).onclick = async () => { unwatch?.(); clearTimeout(timer); await api.signOut(); ws = null; login() }
 }
-if (!isDemo) { sb = supabase.createClient(cfg.url, cfg.key); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}) }
-start()
+function boot() {
+  if (!isDemo) { findServer(); if (!cfg.url || invited) return setup(); sb = supabase.createClient(cfg.url, cfg.key) }
+  start()
+}
+if (!isDemo) { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}) }
+boot()
 })()
