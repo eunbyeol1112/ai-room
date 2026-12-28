@@ -27,30 +27,14 @@ const api = isDemo ? window.AIROOM_MOCK : {
   }
 }
 
-// ---------- 캐릭터 (직접 그린 그림) ----------
-// 처음 셋은 정해진 모습, 새로 온 AI는 이름에 따라 모양과 색이 정해진다
+// ---------- 얼굴: 동그라미와 눈만으로 상태를 보여준다 ----------
+// 처음 셋은 정해진 색, 새로 온 AI는 이름에 따라 색이 정해진다
 function look(k) {
-  const B = { claude: ['#F0A254', '#C46F1C', '#B5640F'], gpt: ['#58B898', '#23765D', '#1D7359'], muse: ['#A98AE3', '#6A48B3', '#6D49BC'] }
-  if (B[k]) return { c: B[k], f: k }
-  const P = [['#6FB1E0', '#2B6EA3', '#24638F'], ['#E68BA6', '#AE4567', '#A33C5E'], ['#D9C04F', '#8F7A12', '#7A6810'], ['#E3876E', '#A94A30', '#9E4129'], ['#77C4C9', '#2B7C82', '#256E74'], ['#9FA9B5', '#55616E', '#4C5763']]
+  const B = { claude: '#E8622C', gpt: '#0B8F6A', muse: '#6A4DF0' }, P = ['#1F6FD6', '#C93A6B', '#8A6A00', '#0E8390', '#A2452A', '#55616E']
   let h = 7; for (const ch of String(k)) h = (h * 31 + ch.charCodeAt(0)) >>> 0
-  return { c: P[h % 6], f: ['round', 'square', 'tall'][(h >>> 4) % 3] }
+  return B[k] || P[h % 6]
 }
-function folk(engine, mode) {
-  const L = look(engine), c = L.c, f = L.f
-  const shape = { claude: 'M12 66V34a21 21 0 0 1 42 0v32z', gpt: 'M9 66q-2-40 24-42 26 2 24 42z', muse: 'M12 66q0-22 8-34l13-14 13 14q8 12 8 34z', round: 'M8 66V46a25 25 0 0 1 50 0v20z', square: 'M12 66V32q0-10 10-10h22q10 0 10 10v34z', tall: 'M16 66V30a17 17 0 0 1 34 0v36z' }[f]
-  const top = { claude: `<path d="M33 13V5m0 0c6-5 11-2 11 1-4 3-8 2-11-1z" stroke="${c[1]}" stroke-width="2.5" fill="#7DB565" stroke-linejoin="round"/>`,
-    gpt: `<path d="M14 28q2-15 21-14 17 1 18 12-18-6-39 2z" fill="${c[1]}"/><circle cx="36" cy="12" r="3" fill="${c[1]}"/>`,
-    muse: `<path d="M14 40q0-21 19-21t19 21" fill="none" stroke="${c[1]}" stroke-width="4"/><rect x="9" y="37" width="8" height="13" rx="4" fill="${c[1]}"/><rect x="49" y="37" width="8" height="13" rx="4" fill="${c[1]}"/>`,
-    round: `<path d="M17 27q-3-13 5-15 4 6 5 11zM49 27q3-13-5-15-4 6-5 11z" fill="${c[1]}"/>`,
-    square: `<path d="M33 22V11" stroke="${c[1]}" stroke-width="3"/><circle cx="33" cy="9" r="4.5" fill="${c[1]}"/>`,
-    tall: `<path d="M14 27h38l-5-8H19z" fill="${c[1]}"/>` }[f]
-  const eyes = mode === 'off' ? `<path d="M22 43q3 3 6 0m10 0q3 3 6 0" stroke="#22313F" stroke-width="2.4" fill="none" stroke-linecap="round"/>`
-    : `<circle cx="25" cy="42" r="2.6" fill="#22313F"/><circle cx="41" cy="42" r="2.6" fill="#22313F"/>`
-  const lap = mode === 'work' ? `<path d="M13 70l3-15h34l3 15z" fill="#fff" stroke="#22313F" stroke-width="2" stroke-linejoin="round"/><circle cx="33" cy="62" r="2" fill="${c[1]}"/>` : ''
-  return `<svg viewBox="0 0 66 70" aria-hidden="true"><ellipse cx="33" cy="67" rx="25" ry="4" fill="#22313F" opacity=".13"/><g class="bod"><path d="${shape}" fill="${c[0]}"/>${top}${eyes}<path d="M30 48q3 3 6 0" stroke="#22313F" stroke-width="2.2" fill="none" stroke-linecap="round"/></g>${lap}</svg>`
-}
-const hill = `<svg class="hill" viewBox="0 0 800 140" preserveAspectRatio="none" aria-hidden="true"><path d="M0 74Q180 44 390 66T800 58V140H0z" fill="var(--grass)"/><path d="M0 108Q240 88 470 104T800 98V140H0z" fill="var(--grass2)" opacity=".55"/></svg>`
+const face = (k, mode = '') => `<svg class="face ${mode}" viewBox="0 0 48 48" aria-hidden="true" style="--c:${look(k)}"><circle cx="24" cy="24" r="24"/><g>${mode === 'off' ? '<rect x="13" y="24" width="8" height="3" rx="1.5"/><rect x="27" y="24" width="8" height="3" rx="1.5"/>' : '<rect x="15" y="16" width="5.5" height="14" rx="2.75"/><rect x="27.5" y="16" width="5.5" height="14" rx="2.75"/>'}</g></svg>`
 
 // ---------- 글 표시: 전부 이스케이프한 뒤 간단한 서식만 ----------
 function md(t) {
@@ -80,7 +64,7 @@ function toast(t) { $('.toast')?.remove(); const d = document.createElement('div
 
 // ---------- 처음 화면 ----------
 function gate(html) {
-  app.innerHTML = `<div class="gate"><div class="scene">${hill}<div class="folk">${['claude', 'gpt', 'muse'].map(e => `<div class="one">${folk(e)}<b>${E[e]}</b></div>`).join('')}</div></div><main>${html}</main></div>`
+  app.innerHTML = `<div class="gate"><main><div class="faces">${['claude', 'gpt', 'muse'].map(e => face(e)).join('')}</div>${html}</main></div>`
 }
 function login(mode = 'in', err = '') {
   gate(`<h1>${mode === 'in' ? 'AI 단톡방' : '계정 만들기'}</h1><p>클로드, GPT, 뮤즈에게 한 방에서 일을 맡기세요.</p>
@@ -121,7 +105,7 @@ async function enter(id) {
   app.innerHTML = `<div class="shell">
   <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div>${[['chat', '단톡방'], ['jobs', '업무'], ['team', '우리 팀']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}</nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
-  <div class="body"><section class="pane chat" aria-label="단톡방"><div class="scene"></div><div class="log" tabindex="0"><div></div></div>
+  <div class="body"><section class="pane chat" aria-label="단톡방"><div class="crew"></div><div class="log" tabindex="0"><div></div></div>
     <form class="say"><div><div class="chips"></div><div class="box"><textarea aria-label="지시 입력" placeholder="AI 팀에게 할 일을 적어 주세요" maxlength="4000" rows="1"></textarea><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="우리 팀"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => go(b.dataset.tab))
@@ -144,7 +128,7 @@ function go(t) {
   $('.body').classList.toggle('two', wide && t === 'chat'); if (t === 'team') team()
 }
 addEventListener('resize', () => $('.shell') && go2())
-const ink = e => look(e).c[2]
+const ink = e => look(e)
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
 async function load() {
@@ -172,9 +156,9 @@ function draw() {
   const wait = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
   put('.nav [data-tab=team]', '우리 팀' + (wait ? `<span class="count">${wait}</span>` : ''))
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
-  put('.chat .scene', hill + `<div class="folk ${act.length > 4 ? 'many' : ''}">${act.map(e => {
-    const w = run && run.ran_on === e, off = !on || !S.devices.some(d => d.online && d.engines.includes(e))
-    return `<button class="one ${w ? 'work' : ''}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기">${w ? `<em>${esc(who(run.speaker))} 일하는 중</em>` : on && off ? '<em>연결 안 됨</em>' : ''}${folk(e, w ? 'work' : off ? 'off' : '')}<b>${esc(E[e])}</b></button>` }).join('')}</div>`)
+  put('.crew', `<div>${act.map(e => {
+    const w = run && run.ran_on === e, up = on && S.devices.some(d => d.online && d.engines.includes(e))
+    return `<button class="mate ${w ? 'work' : up ? '' : 'off'}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기">${face(e, w ? 'work' : up ? '' : 'off')}<span><b>${esc(E[e])}</b><small>${w ? esc(run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : up ? '대기 중' : '연결 안 됨'}</small></span></button>` }).join('')}</div>`)
   put('.chips', S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
   app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (!t.value.includes(a)) t.value = a + t.value; t.focus() })
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
@@ -193,6 +177,7 @@ function draw() {
   jobs()
   if (tab === 'team' && !$('.team').contains(document.activeElement)) team()
 }
+const pretty = m => m.replace(/^gpt-/, 'GPT-').replace(/^(muse)-(\w+)-/, 'Muse $2 ').replace(/^claude-/, '').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/ ([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/^[a-z]/, c => c.toUpperCase())
 const KIND = { plan: '업무 나누기', bid: '담당 정하기', work: '작업', review: '확인', report: '최종 보고', merge: '정보 합치기', gather: '기록 정리' }
 function jobs() {
   const line = s => {
@@ -204,7 +189,7 @@ function jobs() {
     }
     if (s.kind === 'gather' && s.output && /queued|running/.test(s.status)) return `<li class="running"><div><b>${esc(s.speaker)}</b> <span>${esc(s.output)}</span></div></li>`
     const body = s.output && s.status !== 'queued' ? `<div class="res">${md(s.output)}${s.files.length ? `<div class="md" style="margin-top:10px"><h4>만든 파일</h4><ul>${s.files.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}</div>` : ''
-    return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : KIND[s.kind] + ' '}${st}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
+    return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : KIND[s.kind] + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online)
   if (!put('.jobs', `<div class="wrap"><h2>업무</h2>${wait ? '<p class="empty">PC가 꺼져 있어서 기다리고 있어요. PC 연결 프로그램을 켜면 순서대로 처리해요.</p>' : ''}${S.jobs.length ? S.jobs.map(j => `<article class="job" id="j${j.id}"><header><h3>${esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
@@ -258,9 +243,9 @@ function team() {
   ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드 만들기'}</button></div>` : ''}
   ${S.devices.length ? '' : gather(ad)}
   <h2>AI</h2><p class="hint" style="margin-top:6px">PC에서 add-ai.cmd를 실행하면 다른 AI를 더 연결할 수 있어요. 연결되면 여기에 저절로 나타나요.</p>
-  <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${folk(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
+  <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
   ${isDemo && ad ? '<div class="row"><button class="btn soft" data-more>예시로 AI 하나 더 넣어 보기</button></div>' : ''}
-  <h2>역할</h2><p class="hint" style="margin-top:6px">역할마다 맡길 AI를 바꿀 수 있어요. 쉬거나 연결되지 않은 AI의 일은 다른 AI가 대신해요.</p>
+  <h2>역할</h2><p class="hint" style="margin-top:6px">역할마다 맡길 AI를 바꿀 수 있어요. 쉬거나 연결되지 않은 AI의 일은 다른 AI가 대신해요. 모델은 팀장이 일의 난이도에 맞춰 골라요. "꼼꼼히"라고 하면 높은 모델, "간단히"라고 하면 가벼운 모델을 써요.</p>
   <div style="margin-top:8px">${S.roles.map(r => `<div class="role ${r.enabled ? '' : 'off'}"><h3>${esc(who(r.name))}</h3><select data-r="${esc(r.key)}" aria-label="${esc(r.name)} 담당 AI" ${dis}>${Object.entries(E).map(([k, n]) => `<option value="${k}" ${k === r.engine ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><p>${esc(r.duties)}</p>${r.key === 'leader' ? '' : `<label><input type="checkbox" data-on="${esc(r.key)}" ${r.enabled ? 'checked' : ''} ${dis}> 이 역할 쓰기${ad && /^r[0-9a-f]{8}$/.test(r.key) ? `<button type="button" class="btn text" data-del="${esc(r.key)}">삭제</button>` : ''}</label>`}</div>`).join('')}</div>
   ${S.notes.length ? `<h2>함께 아는 것</h2><p class="hint" style="margin-top:6px">AI가 일하면서 알게 된 내용이에요. 저장한 것만 모든 AI가 읽어요.</p><div style="margin-top:8px">${S.notes.map(n => `<div class="dev"><div>${esc(n.body)}<span>${esc(E[n.engine] || '')}${n.ok ? ', 공유 중' : ', 확인 전'}</span></div>${ad ? `${n.ok ? '' : `<button class="btn soft" data-ok="${n.id}">저장</button>`}<button class="btn text" data-no="${n.id}">${n.ok ? '삭제' : '버리기'}</button>` : ''}</div>`).join('')}</div>` : ''}
   ${S.picks.length ? `<h2>AI들이 정한 담당</h2><p class="hint" style="margin-top:6px">역할에 없는 일은 AI들이 서로 의견을 내서 정하고, 다음부터 바로 맡아요.</p><div style="margin-top:8px">${S.picks.map(k => `<div class="role"><h3>${esc(k.topic)}</h3><select data-pk="${esc(k.topic)}" aria-label="${esc(k.topic)} 담당 AI" ${dis}>${Object.entries(E).map(([e, n]) => `<option value="${e}" ${e === k.engine ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><p>${esc(k.reason)}</p>${ad ? `<label><button type="button" class="btn text" style="margin:0;padding:0" data-re="${esc(k.topic)}">다음에 다시 정하기</button></label>` : ''}</div>`).join('')}</div>` : ''}

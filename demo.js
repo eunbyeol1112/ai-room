@@ -11,7 +11,7 @@ window.AIROOM_MOCK = (() => {
     for (let i = 0; i < j.steps.length; i++) {
       const t = j.steps[i]; if (j.status !== 'open') return
       if (t.pick && !s.picks.some(k => k.topic === t.pick.topic)) { s.picks.push(t.pick); msg('system', `AI들이 정한 담당, ${t.pick.topic}: ${t.speaker} (${t.pick.reason})`) }
-      t.status = 'running'; t.ran_on = t.engine; cb(); await wait(t.kind === 'plan' ? 1600 : 2600); if (j.status !== 'open') return
+      t.status = 'running'; t.ran_on = t.engine; t.model = ({ claude: ['haiku', 'sonnet'], gpt: ['gpt-6-luna', 'gpt-6.2-sol'], muse: ['muse-ember-1.1', 'muse-spark-1.3'] }[t.engine] || ['', ''])[t.kind === 'review' ? 0 : 1]; cb(); await wait(t.kind === 'plan' ? 1600 : 2600); if (j.status !== 'open') return
       t.status = 'done'; t.output = t.out; if (t.note) s.notes.unshift({ id: ++n, engine: t.engine, body: t.note, ok: false })
       if (t.v) t.verdict = t.v; if (t.f) t.files = t.f
       if (t.kind === 'plan' || t.kind === 'report' || j.one) msg('ai', t.out, { speaker: t.speaker, engine: t.engine, job_id: j.id }); cb()
