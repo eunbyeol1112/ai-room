@@ -297,9 +297,9 @@ const real = j => j.at && !j.steps.some(s => s.kind === 'gather' || s.kind === '
 const recent = () => S.jobs.find(j => real(j) && j.status !== 'cancelled' && (j.status === 'open' || Date.now() - new Date(j.done_at > j.at ? j.done_at : j.at) < 36e5))
 const thread = () => cont === null ? null : cont ? S.jobs.find(j => j.id === cont) || null : recent() || null
 // AI가 브라우저에서 하려는 일을 사람이 허락한다
-const OKS = { open: '사이트 열어 보기', work: '사이트에서 누르고 입력하기', final: '마지막 확인', app: '연결된 앱 쓰기' }
+const OKS = { open: '사이트 열어 보기', work: '사이트에서 누르고 입력하기', final: '마지막 확인', app: '연결된 앱 쓰기', folder: '컴퓨터 폴더 보기', file: '컴퓨터 파일 바꾸기' }, LAST = k => k === 'final' || k === 'file'
 function asksUI() {
-  const l = isDemo ? [] : S.asks || [], h = l.map(a => `<article class="ask ${a.kind}" style="--c:${ink(a.engine)}" aria-label="승인 요청">${face(a.engine, 'work')}<div><h3>${esc(who(a.speaker))}, ${a.kind === 'final' ? '승인해 주세요' : '허락해 주세요'}</h3><p class="where"><b>${esc(a.site)}</b>${OKS[a.kind]}</p><div class="what">${esc(a.body)}</div>${a.file ? filesUI([a.file]) : ''}<div class="row"><button class="btn" data-ok="${a.id}">${a.kind === 'final' ? '승인하기' : '허락하기'}</button><button class="btn soft" data-no="${a.id}">거절하기</button><small>${new Date(+new Date(a.at) + 6e5).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}까지 답이 없으면 하지 않아요</small></div></div></article>`).join('')
+  const l = isDemo ? [] : S.asks || [], h = l.map(a => `<article class="ask ${a.kind}" style="--c:${ink(a.engine)}" aria-label="승인 요청">${face(a.engine, 'work')}<div><h3>${esc(who(a.speaker))}, ${LAST(a.kind) ? '승인해 주세요' : '허락해 주세요'}</h3><p class="where"><b>${esc(a.site)}</b>${OKS[a.kind]}</p><div class="what">${esc(a.body)}</div>${a.file ? filesUI([a.file]) : ''}<div class="row"><button class="btn" data-ok="${a.id}">${LAST(a.kind) ? '승인하기' : '허락하기'}</button><button class="btn soft" data-no="${a.id}">거절하기</button><small>${new Date(+new Date(a.at) + 6e5).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}까지 답이 없으면 하지 않아요</small></div></div></article>`).join('')
   for (const q of ['.asks', '.home-asks']) if (put(q, h)) { const el = $(q); wireFiles(el); el.querySelectorAll('[data-ok],[data-no]').forEach(b => b.onclick = async () => {
     el.querySelectorAll('button').forEach(x => x.disabled = true); const ok = !!b.dataset.ok
     try { const r = await api.rpc('answer_ask', { p_id: b.dataset.ok || b.dataset.no, p_ok: ok }); toast(r === 'yes' ? '승인했어요. 이어서 할게요' : r === 'no' ? '거절했어요' : '시간이 지났어요. 이어서 말하기로 다시 시켜 주세요') } catch (e) { toast(say(e)); el.querySelectorAll('button').forEach(x => x.disabled = false) } load() }) }
@@ -555,6 +555,8 @@ function team() {
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
   ${isDemo ? '' : usageList()}
   ${isDemo || S.browser === undefined ? '' : `<label class="dev"><div><b>필요하면 크롬으로 직접 일하기</b><span>클로드가 막힌 링크를 열거나 사이트를 조작해요. 사이트마다 먼저 묻고, 올리기나 저장은 그때마다 승인받아요. PC의 크롬에 Claude in Chrome 확장 프로그램이 있어야 해요. <a href="guide.html#site" target="_blank" rel="noopener">연결하는 법</a></span></div><input type="checkbox" data-br ${S.browser ? 'checked' : ''} ${dis} aria-label="크롬으로 직접 일하기"></label>`}
+  ${isDemo || S.pcfiles === undefined ? '' : `<label class="dev"><div><b>필요하면 컴퓨터 폴더 쓰기</b><span>클로드와 GPT가 PC의 파일을 찾아 읽고 결과를 저장해요. 고르지 않은 폴더는 먼저 묻고, 있는 파일을 바꾸거나 옮길 때는 매번 승인받아요. 파일을 지우지는 않아요.</span></div><input type="checkbox" data-pf ${S.pcfiles ? 'checked' : ''} ${dis} aria-label="컴퓨터 폴더 쓰기"></label>
+  ${S.pcfiles ? S.devices.filter(d => !d.visit && d.folders).map(d => `<div class="dev"><div><b>묻지 않고 쓰는 폴더</b><span>${d.folders.length ? d.folders.map(esc).join(', ') : '아직 없어요. 자주 쓰는 폴더를 골라 두면 매번 묻지 않아요.'}</span></div>${ad ? `<button class="btn soft" data-fd ${d.online ? '' : 'disabled'}>PC에서 폴더 고르기</button>` : ''}</div>`).join('') : ''}`}
   ${!isDemo && ad ? S.ais.filter(a => a.enabled && !S.devices.some(d => d.engines.includes(a.key))).map(a => `<div class="dev"><div><b>${esc(a.name)} 앱에서 부르기</b><span>${esc(a.name)} 앱이 15분마다 들러서 맡은 일을 해요. 예약 작업을 할 수 있는 앱만 돼요.</span></div><button class="btn soft" data-iv="${esc(a.key)}">초대 글 복사</button></div>`).join('') : ''}
   ${!isDemo && ad ? `<details class="add" data-na ${adding ? 'open' : ''}><summary>다른 AI 연결하기</summary>
     <h3>내 PC에서 일하는 AI</h3><p class="hint">누르면 켜져 있는 PC에 연결 창이 떠요. 로그인은 각 회사 화면에서 하고, 키는 그 PC에만 암호화해서 저장해요. 단톡방에는 올라오지 않아요.</p>
@@ -601,6 +603,8 @@ function team() {
   })
   const cc = $('[data-cc]', T); if (cc) cc.onclick = () => copy(`${cfg.url} ${cfg.key} ${code}`, '복사했어요. PC 연결 프로그램 창에 붙여 넣으세요')
   const br = $('[data-br]', T); if (br) br.onchange = act(b => api.rpc('set_browser', { p_ws: ws, p_on: b.checked }), '바꿨어요')
+  const px = $('[data-pf]', T); if (px) px.onchange = act(b => api.rpc('set_pcfiles', { p_ws: ws, p_on: b.checked }).then(() => setTimeout(team, 300)), '바꿨어요')
+  T.querySelectorAll('[data-fd]').forEach(x => x.onclick = act(async () => { const pc = await api.rpc('pc_add_ai', { p_ws: ws, p_kind: 'folder' }); toast(pc + '에 폴더 창이 곧 떠요') }))
   const pf = $('[data-pc]', T); if (pf) { pf.onclick = act(() => pcFile(false), '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요'); $('[data-mac]', T).onclick = act(() => pcFile(true), '설치 파일을 받았어요. 압축을 풀고 시작하기를 여세요') }
   const na = $('[data-na]', T); if (na) {
     na.ontoggle = () => adding = na.open
