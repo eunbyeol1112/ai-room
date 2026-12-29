@@ -69,21 +69,43 @@ const face = (k, mode = '') => `<span class="face ${mode}" style="--c:${ink(k)}"
 
 // ---------- 글 표시: 전부 이스케이프한 뒤 간단한 서식만 ----------
 function md(t) {
-  const inl = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<b>$1</b>')
-  const L = String(t ?? '').replace(/\r/g, '').split('\n'), o = []
+  const link = (u, n) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${n}</a>`
+  // 주소는 http, https만 누를 수 있게 한다. 먼저 글자를 안전하게 바꾼 뒤에 꾸민다
+  const inl = s => { const keep = []; const put = h => `\u0001${keep.push(h) - 1}\u0001`
+    return esc(s).replace(/`([^`]+)`/g, (_, c) => put(`<code>${c}</code>`)).replace(/\[([^\[\]]+)\]\((https?:\/\/[^\s()]+)\)/g, (_, n, u) => put(link(u, n)))
+      .replace(/https?:\/\/[^\s<>()'"\u0001가-힣]+[^\s<>()'"\u0001가-힣.,!?:;*]/g, u => put(link(u, u.replace(/^https?:\/\//, '').replace(/^(.{48}).+/, '$1…'))))
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^\s*][^*]*)\*(?=$|[\s).,])/g, '$1$2').replace(/&lt;br ?\/?&gt;/g, '<br>').replace(/\u0001(\d+)\u0001/g, (_, i) => keep[i]) }
+  const L = String(t ?? '').replace(/\r|\u0001/g, '').split('\n'), o = [], LI = /^(\s*)(?:([-*•])|(\d+)[.)])\s+(.*)$/, row = x => /^\s*\|.*\|\s*$/.test(x ?? '')
+  const num = c => /^[~약+\-−]?\s*[\d.,]+\s*(%|원|만 ?원|억 ?원|개|명|건|회|배|일|위)?(\s*[~\-]\s*[\d.,]+\s*(%|원|만 ?원|개|명|건|회|배)?)?$/.test(c.replace(/<[^>]+>/g, '').trim())
+  const list = it => { // 들여 쓴 항목은 앞 항목 안에 넣는다
+    let h = '', i = 0
+    while (i < it.length) { const f = it[i], tag = f.n ? 'ol' : 'ul'; let b = ''
+      while (i < it.length && it[i].d <= f.d && !!it[i].n === !!f.n) { const c = it[i++], sub = []; while (i < it.length && (it[i].d > c.d || c.n && !it[i].n)) sub.push(it[i++]); b += `<li>${c.t.map(inl).join('<br>')}${sub.length ? list(sub) : ''}</li>` }
+      h += `<${tag}${f.n > 1 ? ` start="${f.n}"` : ''}>${b}</${tag}>` }
+    return h }
   for (let i = 0; i < L.length; i++) {
     const s = L[i]
-    if (/^```/.test(s)) { const b = []; while (++i < L.length && !/^```/.test(L[i])) b.push(L[i]); o.push(`<pre>${esc(b.join('\n'))}</pre>`) }
-    else if (/^\s*\|.*\|\s*$/.test(s)) {
-      const r = []; for (; i < L.length && /^\s*\|.*\|\s*$/.test(L[i]); i++) if (!/^[\s|:-]+$/.test(L[i])) r.push(L[i].trim().slice(1, -1).split('|').map(c => inl(c.trim())))
-      i--; o.push(`<div class="tw"><table><tr>${(r[0] || []).map(c => `<th>${c}</th>`).join('')}</tr>${r.slice(1).map(x => `<tr>${x.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`)
-    } else if (/^#{1,6}\s/.test(s)) o.push(`<h4>${inl(s.replace(/^#+\s*/, ''))}</h4>`)
-    else if (/^\s*([-*•]|\d+[.)])\s/.test(s)) {
-      const n = /^\s*\d/.test(s), re = n ? /^\s*(\d+)[.)]\s+/ : /^\s*[-*•]\s+/, b = [], st = n ? s.match(/\d+/)[0] : 1
-      for (; i < L.length && re.test(L[i]); i++) b.push(`<li>${inl(L[i].replace(re, ''))}</li>`)
-      if (!b.length) { o.push(`<p>${inl(s)}</p>`); continue }
-      i--; o.push(n ? `<ol start="${st}">${b.join('')}</ol>` : `<ul>${b.join('')}</ul>`)
-    } else if (s.trim() && !/^\s*-{3,}\s*$/.test(s)) { const b = [s]; while (L[i + 1]?.trim() && !/^(```|#{1,6}\s|\s*([-*•]|\d+[.)])\s|\s*\|)/.test(L[i + 1])) b.push(L[++i]); o.push(`<p>${b.map(inl).join('<br>')}</p>`) }
+    if (/^\s*```/.test(s)) { const b = []; while (++i < L.length && !/^\s*```/.test(L[i])) b.push(L[i]); o.push(`<pre>${esc(b.join('\n'))}</pre>`) }
+    else if (row(s)) {
+      const r = []; let head = false
+      for (; row(L[i]); i++) if (/^[\s|:-]+$/.test(L[i])) head ||= r.length === 1; else r.push(L[i].trim().slice(1, -1).split('|').map(c => inl(c.trim())))
+      i--; if (!r.length) continue
+      const w = Math.max(...r.map(x => x.length)), body = head ? r.slice(1) : r, right = [...Array(w)].map((_, k) => body.length > 0 && body.every(x => !x[k] || x[k] === '-' || num(x[k])) && body.some(x => x[k] && num(x[k])))
+      const rank = body.length > 0 && w > 1 && body.every(x => /^\d{1,2}\s*(위|순위|번)?$/.test((x[0] || '').replace(/<[^>]+>/g, '')))
+      const cells = (x, g) => [...Array(w)].map((_, k) => `<${g}${!k && rank ? ' class="k"' : right[k] ? ' class="n"' : ''}>${x[k] ?? ''}</${g}>`).join('')
+      o.push(`<div class="tw" tabindex="0"><table>${head ? `<thead><tr>${cells(r[0], 'th')}</tr></thead>` : ''}<tbody>${body.map(x => `<tr>${cells(x, 'td')}</tr>`).join('')}</tbody></table></div>`)
+    } else if (/^\s*#{1,6}\s/.test(s)) { const n = s.trim().match(/^#+/)[0].length; o.push(`<h${n < 3 ? 3 : 4}>${inl(s.replace(/^\s*#+\s*/, '').replace(/\*\*/g, ''))}</h${n < 3 ? 3 : 4}>`) }
+    else if (LI.test(s)) {
+      const it = []
+      for (; i < L.length; i++) { const m = L[i].match(LI)
+        if (m) it.push({ d: m[1].replace(/\t/g, '  ').length, n: +m[3] || 0, t: [m[4]] })
+        else if (L[i].trim() && /^\s{2,}/.test(L[i]) && !row(L[i])) it.at(-1).t.push(L[i].trim())
+        else if (!L[i].trim() && LI.test(L[i + 1] ?? '')) continue
+        else break }
+      i--; o.push(list(it))
+    } else if (/^\s*>/.test(s)) { const b = [s]; while (/^\s*>/.test(L[i + 1] ?? '')) b.push(L[++i]); o.push(`<blockquote>${b.map(x => inl(x.replace(/^\s*>\s?/, ''))).join('<br>')}</blockquote>`) }
+    else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(s)) { if (o.length) o.push('<hr>') }
+    else if (s.trim()) { const b = [s]; while (L[i + 1]?.trim() && !/^\s*(```|#{1,6}\s|>|\|)/.test(L[i + 1]) && !LI.test(L[i + 1])) b.push(L[++i]); o.push(`<p>${b.map(inl).join('<br>')}</p>`) }
   }
   return `<div class="md">${o.join('')}</div>`
 }
@@ -369,7 +391,7 @@ function tagUI() {
   const m = document.activeElement === ta && ta.value.slice(0, ta.selectionStart).match(/(?:^|\s)@([^\s@]{0,20})$/)
   pick = m ? [...names()].sort((a, b) => !!b.all - !!a.all || !!a.role - !!b.role).filter(x => x.n.toLowerCase().startsWith(m[1].toLowerCase())) : []; cur = Math.min(cur, Math.max(0, pick.length - 1))
   const p = $('.picks'); p.hidden = !pick.length
-  p.innerHTML = pick.map((x, i) => `<button type="button" role="option" aria-selected="${i === cur}" data-i="${i}">${x.all ? '' : face(x.e)}<b>${esc(who(x.n))}</b><small>${x.all ? 'AI마다 자기 의견으로 답해요' : x.role ? esc(E[x.e]) + ' 담당' : 'AI'}</small></button>`).join('')
+  p.innerHTML = pick.map((x, i) => `<button type="button" role="option" aria-selected="${i === cur}" data-i="${i}">${x.all ? '' : face(x.e)}<b>${esc(who(x.n))}</b><small>${x.all ? '함께 찾아보고 의논해서 답해요' : x.role ? esc(E[x.e]) + ' 담당' : 'AI'}</small></button>`).join('')
   p.querySelectorAll('[data-i]').forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => choose(+b.dataset.i) })
   p.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
 }
@@ -436,7 +458,7 @@ function usageList() {
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
 // 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
-const PC_V = 9, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12]]
+const PC_V = 10, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13]]
 const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
 // 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
 const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
@@ -550,7 +572,7 @@ function jobs() {
     }
     if (s.kind === 'gather' && s.output && /queued|running/.test(s.status)) return `<li class="running"><div><b>${esc(s.speaker)}</b> <span>${esc(s.output)}</span></div></li>`
     const body = s.output && s.status !== 'queued' ? `<div class="res">${md(s.output)}${s.outs?.length ? filesUI(s.outs) : ''}${s.files.length > (s.outs?.length || 0) ? `<div class="md" style="margin-top:10px"><h4>PC의 업무 폴더에 있는 파일</h4><ul>${s.files.filter(f => !s.outs?.some(o => o.name === f.split(/[\\/]/).pop())).map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}</div>` : ''
-    return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (s.topic === '의견' ? '의견' : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
+    return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (['의견', '조사', '토의'].includes(s.topic) ? s.topic : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online && !d.visit)
   if (!put('.jobs', `<div class="wrap"><h2>${solo ? '진행 과정' : '업무'}</h2>${solo ? '' : `${S.recent ? '<button type="button" class="btn soft finder" data-find1>업무 검색</button>' : ''}${plansUI()}`}${wait ? '<p class="empty">PC가 꺼져 있어서 기다리고 있어요. PC를 켜면 순서대로 해요. PC 없이도 일하게 하려면 [설정]의 [PC가 꺼져 있어도 쓰기]를 켜세요. 무료예요.</p>' : ''}${list.length ? list.map(j => `<article class="job" id="j${j.id}"><header><h3>${S.recent && !solo ? `<button type="button" data-open="${j.id}">${esc(j.title)}</button>` : esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
