@@ -241,3 +241,12 @@ dialog.find{width:min(680px,calc(100% - 24px));padding:14px;margin-top:max(24px,
 }
 .gst{list-style:none;padding:0;margin:14px 0 4px}.gst li{display:flex;align-items:center;gap:11px;padding:9px 0;border-top:1px solid var(--line)}.gst div{flex:1;min-width:0}.gst b,.gst span{display:block}.gst span,.gst small{color:var(--sub);font-size:14px}.gst .skipped span,.gst .failed span{color:var(--warn)}
 .first.upd .dev{border:0;padding:12px 0 0}
+
+/* 설정 탭 */
+.stabs{position:sticky;top:0;z-index:3;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 22px;padding:10px 16px 0;background:var(--room);border-bottom:1px solid var(--line)}
+.stabs::-webkit-scrollbar{display:none}
+.stabs button{flex:none;min-height:44px;padding:0 13px;color:var(--sub);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.stabs button[aria-selected=true]{color:var(--ink);font-weight:750;border-bottom-color:var(--go)}
+.stabs button:focus-visible{outline-offset:-3px}
+.team [data-tb][hidden]{display:none}.team [data-tb]>h2:first-child{margin-top:0}.team [data-tb=know] .first{margin-top:30px}
+.team [data-tb]>form+h2,.team [data-tb]>div+h2{margin-top:34px}
