@@ -208,7 +208,7 @@ const PART = 786432, MAXF = 20971520
 let atts = []
 const mb = n => n < 1024 ? n + 'B' : n < 1048576 ? Math.round(n / 1024) + 'KB' : (n / 1048576).toFixed(1) + 'MB'
 const isImg = f => /\.(png|jpe?g|gif|webp)$/i.test(f.name)
-const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg' }
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', webm: 'video/webm', m4v: 'video/mp4', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg' }
 const ext = n => (n.match(/\.([^.]+)$/) || [])[1]?.toLowerCase() || ''
 // 휴대폰 사진은 크기를 줄여서 올린다
 async function shrink(f) {
@@ -229,7 +229,7 @@ async function attach(list) {
       try {
         a.id = await api.rpc('file_new', { p_ws: ws, p_name: a.name, p_type: f.type || '', p_size: f.size })
         for (let i = 0; i * PART < f.size; i++) { if (a.off) return; const d = await b64(f.slice(i * PART, (i + 1) * PART)); await api.rpc('file_put', { p_file: a.id, p_n: i, p_data: d }); a.p = Math.min(1, (i + 1) * PART / f.size); attUI() }
-        a.ok = true
+        a.ok = true; const nb = new Blob([f], { type: MIME[ext(a.name)] || 'application/octet-stream' }); blobs.set(a.id, Promise.resolve({ b: nb, url: URL.createObjectURL(nb) }))
       } catch (e) { atts = atts.filter(x => x !== a); toast(a.name + ': ' + say(e)) }
       attUI()
     })()
@@ -237,27 +237,127 @@ async function attach(list) {
 }
 function attUI() {
   const el = $('.atts'); if (!el) return
-  el.innerHTML = atts.map((a, i) => `<span><b>${esc(a.name)}</b><small>${a.ok ? mb(a.size) : Math.round(a.p * 100) + '%'}</small><button type="button" data-i="${i}" aria-label="${esc(a.name)} 빼기">×</button></span>`).join('')
-  el.querySelectorAll('button').forEach(b => b.onclick = () => { atts[+b.dataset.i].off = true; atts.splice(+b.dataset.i, 1); attUI() })
+  el.innerHTML = atts.map((a, i) => `<span><button type="button" class="nm" data-v="${i}" aria-label="${esc(a.name)} 미리보기"><b>${esc(a.name)}</b></button><small>${a.ok ? mb(a.size) : Math.round(a.p * 100) + '%'}</small><button type="button" data-i="${i}" aria-label="${esc(a.name)} 빼기">×</button></span>`).join('')
+  el.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { const a = atts[+b.dataset.v]; if (a.ok) view(a) })
+  el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { atts[+b.dataset.i].off = true; atts.splice(+b.dataset.i, 1); attUI() })
 }
 const blobs = new Map()
 const load1 = f => { if (!blobs.has(f.id)) blobs.set(f.id, (async () => { const o = []; for (let i = 0; i * PART < f.size; i++) { const t = await api.rpc('file_get', { p_ws: ws, p_file: f.id, p_n: i }); o.push(Uint8Array.from(atob(t), c => c.charCodeAt(0))) } const b = new Blob(o, { type: MIME[ext(f.name)] || 'application/octet-stream' }); return { b, url: URL.createObjectURL(b) } })().catch(e => { blobs.delete(f.id); throw e })); return blobs.get(f.id) }
-const filesUI = l => l?.length ? `<div class="files">${l.map(f => `<button type="button" class="${isImg(f) ? 'img' : ''}" data-f="${esc(JSON.stringify({ id: f.id, name: f.name, size: f.size }))}">${isImg(f) ? '<i></i>' : ''}<b>${esc(f.name)}</b><small>${mb(f.size)}</small></button>`).join('')}</div>` : ''
+// ---------- 파일 미리보기: 파일은 밖으로 보내지 않고 이 화면에서만 푼다 ----------
+const kindOf = n => { const e = ext(n); return isImg({ name: n }) ? 'img' : /^html?$/.test(e) ? 'html' : e === 'pdf' ? 'pdf' : /^(xlsx|xlsm)$/.test(e) ? 'xlsx' : /^(csv|tsv)$/.test(e) ? 'csv' : e === 'docx' ? 'docx' : e === 'pptx' ? 'pptx' : e === 'md' ? 'md' : /^(txt|json|srt|vtt|log|xml|js|css|py|ps1|sql|ya?ml|ini)$/.test(e) ? 'txt' : /^(mp4|mov|webm|m4v)$/.test(e) ? 'video' : /^(mp3|m4a|wav|ogg)$/.test(e) ? 'audio' : '' }
+const LABEL = { html: '웹 문서', pdf: 'PDF', xlsx: '엑셀', csv: '표', docx: '워드', pptx: '파워포인트', md: '글', txt: '글', video: '영상', audio: '소리' }
+async function textOf(b) { const u = new Uint8Array(await b.arrayBuffer()); try { return new TextDecoder('utf-8', { fatal: true }).decode(u) } catch { return new TextDecoder('euc-kr').decode(u) } }
+async function unzip(b) {
+  const u = new Uint8Array(await b.arrayBuffer()), v = new DataView(u.buffer), D = new TextDecoder(), m = new Map()
+  let e = u.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw Error('zip')
+  for (let n = v.getUint16(e + 10, true), p = v.getUint32(e + 16, true); n-- > 0;) { m.set(D.decode(u.subarray(p + 46, p + 46 + v.getUint16(p + 28, true))), { how: v.getUint16(p + 10, true), size: v.getUint32(p + 20, true), at: v.getUint32(p + 42, true) }); p += 46 + v.getUint16(p + 28, true) + v.getUint16(p + 30, true) + v.getUint16(p + 32, true) }
+  return { names: [...m.keys()], async xml(n) {
+    const f = m.get(n); if (!f) return null; const a = f.at + 30 + v.getUint16(f.at + 26, true) + v.getUint16(f.at + 28, true), z = u.subarray(a, a + f.size)
+    if (!f.how) return new DOMParser().parseFromString(D.decode(z), 'text/xml')
+    // 압축을 풀었을 때 지나치게 큰 파일은 여기서 멈춘다
+    const rd = new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), o = []; let t = 0
+    for (;;) { const { done, value } = await rd.read(); if (done) break; t += value.length; if (t > 6e7) { rd.cancel(); throw Error('big') } o.push(value) }
+    return new DOMParser().parseFromString(await new Blob(o).text(), 'text/xml')
+  } }
+}
+const els = (x, n) => x ? [...x.getElementsByTagNameNS('*', n)] : [], attr = (x, n) => x?.getAttribute(n) ?? [...(x?.attributes || [])].find(a => a.localName === n)?.value
+const ROWS = 500, COLS = 60
+function grid(rows, cut) {
+  const w = Math.min(COLS, Math.max(0, ...rows.slice(0, ROWS).map(r => r.length))), num = t => /^-?[₩$]?[\d,]+(\.\d+)?%?$/.test(t)
+  return `<div class="grid" tabindex="0"><table>${rows.slice(0, ROWS).map((r, i) => `<tr><th>${i + 1}</th>${Array.from({ length: w }, (_, k) => { const t = String(r[k] ?? ''); return `<td${num(t) ? ' class="n"' : ''}>${esc(t.slice(0, 300))}</td>` }).join('')}</tr>`).join('')}</table></div>${cut || rows.length > ROWS ? `<p class="hint">앞의 ${ROWS}줄만 보여요. 전체는 저장해서 보세요.</p>` : ''}`
+}
+function csv(t, d) {
+  const o = [[]]; let c = '', q = false
+  for (let i = 0; i < t.length && o.length <= ROWS + 1; i++) { const x = t[i]; if (q) { if (x === '"') { if (t[i + 1] === '"') { c += x; i++ } else q = false } else c += x } else if (x === '"' && !c) q = true; else if (x === d) { o.at(-1).push(c); c = '' } else if (x === '\n') { o.at(-1).push(c.replace(/\r$/, '')); c = ''; o.push([]) } else c += x }
+  if (c || o.at(-1).length) o.at(-1).push(c); return o.filter((r, i) => i < o.length - 1 || r.length)
+}
+async function sheets(b, one) {
+  const z = await unzip(b), str = els(await z.xml('xl/sharedStrings.xml'), 'si').map(s => els(s, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''))
+  const st = await z.xml('xl/styles.xml'), fm = Object.fromEntries(els(st, 'numFmt').map(f => [attr(f, 'numFmtId'), attr(f, 'formatCode') || ''])), xf = els(els(st, 'cellXfs')[0], 'xf').map(x => { const i = +attr(x, 'numFmtId'), c = (fm[i] || '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''); return i >= 14 && i <= 22 || i >= 45 && i <= 47 || /[ymdhs]/i.test(c) && !/[#0]/.test(c.replace(/\.0+/, '')) ? (i >= 18 && i <= 21 || i >= 45 && i <= 47 || !/[yd]/i.test(c) && i > 163 ? 'time' : 'date') : i === 9 || i === 10 || /%/.test(c) ? 'pct' : i === 3 || i === 4 || /#,##0/.test(c) ? 'num' : '' })
+  const wb = await z.xml('xl/workbook.xml'), old = /^(1|true)$/.test(attr(els(wb, 'workbookPr')[0], 'date1904') || ''), rel = Object.fromEntries(els(await z.xml('xl/_rels/workbook.xml.rels'), 'Relationship').map(r => [attr(r, 'Id'), attr(r, 'Target')])), out = []
+  for (const s of els(wb, 'sheet').filter(s => !/hidden/i.test(attr(s, 'state') || '')).slice(0, one ? 1 : 30)) {
+    const t = rel[attr(s, 'id')] || '', x = await z.xml(t[0] === '/' ? t.slice(1) : 'xl/' + t); if (!x) continue
+    const rows = [], all = els(x, 'row')
+    for (const r of all) {
+      const n = +attr(r, 'r') || rows.length + 1; if (n > ROWS) break; while (rows.length < n) rows.push([])
+      for (const c of els(r, 'c')) {
+        const a = (attr(c, 'r') || '').match(/^[A-Z]+/)?.[0], k = a ? [...a].reduce((m, h) => m * 26 + h.charCodeAt() - 64, 0) - 1 : rows[n - 1].length; if (k >= COLS) continue
+        const v = els(c, 'v')[0]?.textContent, ty = attr(c, 't'), f = xf[+attr(c, 's') || 0]; let o = v ?? ''
+        if (ty === 's') o = str[+v] ?? ''; else if (ty === 'inlineStr') o = els(c, 't').map(q => q.textContent).join(''); else if (ty === 'b') o = v === '1' ? 'TRUE' : 'FALSE'
+        else if (o !== '' && ty !== 'str' && ty !== 'e' && isFinite(o)) { const q = +o
+          if (f === 'date' || f === 'time') { const d = new Date(Math.round((q + (old ? 1462 : 0) - 25569) * 86400) * 1000), i = d.toISOString(); o = f === 'time' ? i.slice(11, 16) : i.slice(0, 10) + (q % 1 ? ' ' + i.slice(11, 16) : '') }
+          else o = f === 'pct' ? (q * 100).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '%' : f === 'num' ? q.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : String(+q.toPrecision(12)) }
+        rows[n - 1][k] = o
+      }
+    }
+    out.push({ name: attr(s, 'name'), rows, cut: +attr(all.at(-1), 'r') > ROWS })
+  }
+  return out
+}
+async function docx(b) {
+  const x = await (await unzip(b)).xml('word/document.xml'), run = p => esc(els(p, '*').map(n => n.localName === 't' ? n.textContent : n.localName === 'tab' && n.parentNode.localName === 'r' ? ' ' : n.localName === 'br' ? '\n' : '').join(''))
+  const walk = n => [...(n?.children || [])].map(c => { if (c.localName === 'sdt') return walk(els(c, 'sdtContent')[0]); if (c.localName === 'tbl') return `<div class="tw"><table>${[...c.children].filter(r => r.localName === 'tr').map(r => `<tr>${[...r.children].filter(d => d.localName === 'tc').map(d => `<td>${els(d, 'p').map(run).join('<br>')}</td>`).join('')}</tr>`).join('')}</table></div>`
+    if (c.localName !== 'p') return ''; const t = run(c), h = /^(heading|제목)?\s*([1-4])$/i.exec(attr(els(c, 'pStyle')[0], 'val') || ''); return !t.trim() ? '' : h ? `<h3>${t}</h3>` : els(c, 'numPr').length ? `<ul><li>${t}</li></ul>` : `<p>${t}</p>` }).join('')
+  return walk(els(x, 'body')[0])
+}
+async function pptx(b) {
+  const z = await unzip(b), l = z.names.map(n => /^ppt\/slides\/slide(\d+)\.xml$/.exec(n)).filter(Boolean).sort((a, c) => a[1] - c[1]).slice(0, 100); let h = ''
+  for (const [n, k] of l) { const t = els(await z.xml(n), 'p').map(p => els(p, 't').map(t => t.textContent).join('')).filter(t => t.trim()); h += `<section class="slide"><small>${k}쪽</small>${t.map((x, i) => i ? `<p>${esc(x)}</p>` : `<h3>${esc(x)}</h3>`).join('') || '<p>글이 없는 쪽이에요.</p>'}</section>` }
+  return h
+}
+// 웹 문서는 단톡방과 떼어 놓은 칸에서 열고, 밖으로 나가는 연결은 막는다
+function frame(t, js) {
+  const m = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src ${js ? "'unsafe-inline'" : "'none'"}">`
+  const f = document.createElement('iframe'); f.setAttribute('sandbox', js ? 'allow-scripts' : ''); f.referrerPolicy = 'no-referrer'; f.title = '파일 미리보기'
+  f.srcdoc = /<head[^>]*>/i.test(t) ? t.replace(/<head[^>]*>/i, x => x + m) : /<!doctype[^>]*>/i.test(t) ? t.replace(/<!doctype[^>]*>/i, x => x + m) : '<!doctype html>' + m + t
+  return f
+}
+const only = '<p class="hint">글과 표만 보여요. 그림과 모양은 저장해서 확인하세요.</p>'
+async function preview(f, b, url) {
+  const k = kindOf(f.name), d = document.createElement('div'); d.className = 'see ' + k
+  if (k === 'img') d.innerHTML = `<img alt="${esc(f.name)}" src="${url}">`
+  else if (k === 'html') d.append(frame(await textOf(b), true))
+  else if (k === 'pdf') d.innerHTML = `${navigator.pdfViewerEnabled === false ? '<p class="hint">이 기기에서는 새 창으로 열어서 봐요.</p>' : `<iframe title="${esc(f.name)}" src="${url}"></iframe>`}<a class="btn soft" href="${url}" target="_blank" rel="noopener">새 창으로 크게 보기</a>`
+  else if (k === 'video' || k === 'audio') d.innerHTML = `<${k} controls playsinline src="${url}"></${k}>`
+  else if (k === 'csv') { const t = (await textOf(b)).replace(/^\ufeff/, ''), one = t.split('\n', 1)[0]; d.innerHTML = grid(csv(t, ext(f.name) === 'tsv' || one.split('\t').length > one.split(',').length ? '\t' : ',')) }
+  else if (k === 'xlsx') {
+    const l = await sheets(b), show = i => { $('.now-sheet', d).innerHTML = l[i].rows.length ? grid(l[i].rows, l[i].cut) : '<p class="hint">비어 있는 시트예요.</p>'; d.querySelectorAll('[data-sh]').forEach((x, n) => x.setAttribute('aria-pressed', n === i)) }
+    if (!l.length) throw Error('empty'); d.innerHTML = `${l.length > 1 ? `<div class="tabs2">${l.map((s, i) => `<button type="button" data-sh="${i}">${esc(s.name)}</button>`).join('')}</div>` : ''}<div class="now-sheet"></div>`; show(0); d.querySelectorAll('[data-sh]').forEach(x => x.onclick = () => show(+x.dataset.sh))
+  }
+  else if (k === 'docx') d.innerHTML = `<div class="txt md">${await docx(b) || '<p>글이 없는 문서예요.</p>'}</div>${only}`
+  else if (k === 'pptx') d.innerHTML = `<div class="txt">${await pptx(b)}</div>${only}`
+  else if (k === 'md' || k === 'txt') { const t = await textOf(b), s = t.slice(0, 3e5); d.innerHTML = `<div class="txt">${k === 'md' ? md(s) : `<pre>${esc(s)}</pre>`}</div>${t.length > 3e5 ? '<p class="hint">앞부분만 보여요. 전체는 저장해서 보세요.</p>' : ''}` }
+  else return null
+  return d
+}
+// 대화 속 파일 카드에 넣는 작은 그림
+async function thumb(f, b, url) {
+  const k = kindOf(f.name), d = document.createElement('span'); d.className = 'th ' + k
+  if (k === 'img') { d.innerHTML = `<img alt="" src="${url}">`; return d }
+  if (k === 'html') { const i = frame(await textOf(b), false); i.tabIndex = -1; i.setAttribute('aria-hidden', 'true'); d.append(i) }
+  else if (k === 'csv' || k === 'xlsx') { const t = k === 'csv' ? (await textOf(b)).replace(/^\ufeff/, '') : '', r = (k === 'csv' ? csv(t.slice(0, 4000), t.split('\n', 1)[0].includes('\t') ? '\t' : ',') : (await sheets(b, 1))[0].rows).filter(x => x.some(Boolean)).slice(0, 7); d.innerHTML = `<table>${r.map(x => `<tr>${Array.from({ length: Math.min(4, x.length) }, (_, i) => `<td>${esc(String(x[i] ?? '').slice(0, 24))}</td>`).join('')}</tr>`).join('')}</table>` }
+  else if (k === 'docx') d.innerHTML = `<div class="md">${(await docx(b)).slice(0, 3000)}</div>`
+  else if (k === 'md' || k === 'txt') { const t = (await textOf(b)).slice(0, 700); d.innerHTML = k === 'md' ? md(t) : `<pre>${esc(t)}</pre>` }
+  else return null
+  return d
+}
+const small = f => isImg(f) || /^(html|csv|xlsx|docx|md|txt)$/.test(kindOf(f.name)) && f.size < 1.5e6
+const filesUI = l => l?.length ? `<div class="files">${l.map(f => `<button type="button" class="${small(f) ? 'img' : ''}" data-f="${esc(JSON.stringify({ id: f.id, name: f.name, size: f.size }))}" aria-label="${esc(f.name)} ${kindOf(f.name) ? '미리보기' : '열기'}">${small(f) ? `<i class="k-${kindOf(f.name)}"></i>` : ''}<b>${esc(f.name)}</b><small>${small(f) ? '' : LABEL[kindOf(f.name)] ? LABEL[kindOf(f.name)] + ', ' : ''}${mb(f.size)}</small></button>`).join('')}</div>` : ''
 let eye = null
 function wireFiles(root) {
-  eye ||= new IntersectionObserver(l => l.forEach(x => { if (!x.isIntersecting) return; eye.unobserve(x.target); const f = JSON.parse(x.target.dataset.f); load1(f).then(r => { const i = $('i', x.target); if (i) i.innerHTML = `<img alt="" src="${r.url}">` }).catch(() => {}) }))
+  eye ||= new IntersectionObserver(l => l.forEach(x => { if (!x.isIntersecting) return; eye.unobserve(x.target); const f = JSON.parse(x.target.dataset.f), i = $('i', x.target); load1(f).then(r => thumb(f, r.b, r.url)).then(t => { if (i && t) i.replaceChildren(t); else i?.remove() }).catch(() => { i?.remove(); x.target.classList.remove('img') }) }))
   root.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => view(JSON.parse(b.dataset.f)); if (b.classList.contains('img')) eye.observe(b) })
 }
 // 파일은 미리 받아 두고 [저장]을 누르게 한다. 아이폰은 바로 내려받기가 막히는 일이 있어 공유도 둔다
 async function view(f) {
   $('dialog')?.remove(); const d = document.createElement('dialog'); d.className = 'view'
-  d.innerHTML = `<h2>${esc(f.name)}</h2><p class="hint">받는 중이에요...</p><div class="row"><button class="btn soft" data-x>닫기</button></div>`
-  document.body.append(d); d.onclose = () => d.remove(); $('[data-x]', d).onclick = () => d.close(); d.showModal()
+  d.innerHTML = `<h2>${esc(f.name)}</h2><p class="hint">여는 중이에요...</p><div class="row"><button class="btn soft" data-x>닫기</button></div>`
+  document.body.append(d); d.onclose = () => d.remove(); $('[data-x]', d).onclick = () => d.close(); d.onclick = e => { if (e.target === d) d.close() }; d.showModal()
   try {
-    const { b, url } = await load1(f); const t = /^(txt|md|csv|json|srt|log)$/.test(ext(f.name)) && b.size < 300000 ? await b.text() : null
-    $('.hint', d).outerHTML = isImg(f) ? `<img alt="${esc(f.name)}" src="${url}">` : t !== null ? `<div class="txt">${ext(f.name) === 'md' ? md(t) : `<pre>${esc(t)}</pre>`}</div>` : `<p class="hint">${mb(f.size)}. 저장해서 열어 보세요.</p>`
-    const a = document.createElement('a'); a.className = 'btn'; a.href = url; a.download = f.name; a.textContent = '저장'; $('.row', d).append(a)
-    const file = new File([b], f.name, { type: b.type }); if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { const s = document.createElement('button'); s.className = 'btn soft'; s.textContent = '공유'; s.onclick = () => navigator.share({ files: [file] }).catch(() => {}); $('.row', d).append(s) }
+    const { b, url } = await load1(f); let p = null, bad = false; try { p = await preview(f, b, url) } catch { bad = true }
+    if (p) { $('.hint', d).replaceWith(p); d.classList.add('big') } else $('.hint', d).textContent = bad ? '이 파일은 미리 볼 수 없어요. 암호가 걸렸거나 형식이 달라요. 저장해서 열어 보세요.' : `${mb(f.size)}. 이 형식은 미리 볼 수 없어요. 저장해서 열어 보세요.`
+    const a = document.createElement('a'); a.className = 'btn'; a.href = url; a.download = f.name; a.textContent = '저장'; $(':scope>.row', d).append(a)
+    const file = new File([b], f.name, { type: b.type }); if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { const s = document.createElement('button'); s.className = 'btn soft'; s.textContent = '공유'; s.onclick = () => navigator.share({ files: [file] }).catch(() => {}); $(':scope>.row', d).append(s) }
   } catch (e) { const h = $('.hint', d); if (h) h.textContent = say(e) }
 }
 
@@ -406,7 +506,7 @@ async function enter(id) {
   app.innerHTML = `<div class="shell">
   <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div><button type="button" class="side" data-mk><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 업무</button><button type="button" class="side" data-find><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>업무 검색</button>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '설정']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<div class="recent" role="group" aria-label="최근 업무"></div><a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button type="button" class="ic hd" data-find aria-label="업무 검색"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button><button type="button" class="ic hd" data-mk aria-label="새 업무"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
-  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="jhead"></div><div class="log" tabindex="0"><div></div></div>
+  <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="jhead"></div><div class="log" tabindex="0"><div></div><div class="nows"></div></div>
     <div class="asks"></div><form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="설정"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'chat') vj = VJ = null; go(b.dataset.tab); if (S) draw(); if (b.dataset.tab === 'chat') bottom() })
@@ -458,7 +558,7 @@ function usageList() {
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
 // 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
-const PC_V = 10, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13]]
+const PC_V = 11, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14]]
 const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
 // 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
 const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
@@ -499,6 +599,51 @@ function seats() {
 addEventListener('resize', () => { if ($('.shell')) { go2(); if (tab === 'home') seats() } })
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat' && vj !== 'new')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
+// 지금 누가 무엇을 하는지 대화 맨 아래에 보여 준다
+let NOW = [], nowT = 0, nowBusy = false
+async function pulse() {
+  clearTimeout(nowT); if (nowBusy) return; if (!S || !$('.shell')) return
+  const live = S.jobs.some(j => j.status === 'open')
+  if (live && !document.hidden && !isDemo && S.v >= 14) {
+    nowBusy = true; const id = ws
+    try {
+      const l = await api.rpc('room_now', { p_ws: id }); if (id !== ws) return
+      NOW = l.map(x => ({ ...x, from: Date.now() - x.secs * 1000 }))
+      // 일이 시작되거나 끝났으면 대화도 새로 읽는다
+      const a = l.map(x => x.step).sort().join(), b = S.jobs.flatMap(j => j.steps).filter(s => s.status === 'running').map(s => s.id).sort().join()
+      if (a !== b) load()
+    } catch {} finally { nowBusy = false }
+  } else if (!live) NOW = []
+  nowUI(); if (live && !isDemo) nowT = setTimeout(pulse, 2000)
+}
+const did = x => x.replace(/(찾|읽)는 중(?=:|$)/, (_, a) => a === '찾' ? '찾아봄' : '읽음').replace(/보는 중(?=:|$)/, '봄').replace(/가져오는 중(?=:|$)/, '가져옴').replace(/만드는 중(?=:|$)/, '만듦').replace(/올리는 중$/, '올림').replace(/기다리는 중$/, '기다림').replace(/하는 중(?=:|$)/, '함')
+const secsText = n => n < 60 ? n + '초' : Math.floor(n / 60) + '분 ' + n % 60 + '초'
+const DOING = { plan: '누가 할지 정하는 중', bid: '누가 맡을지 생각하는 중', review: '확인하는 중', report: '결론을 정리하는 중', gather: '기록을 읽는 중', merge: '업무 정보를 합치는 중' }
+function nowUI() {
+  const l = $('.log'), el = $('.nows'); if (!el || !S) return
+  const near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
+  const jobs = vj === 'new' ? [] : S.jobs.filter(j => j.status === 'open' && (!vj || j.id === vj)), pcs = S.devices.filter(d => !d.visit)
+  let h = ''
+  for (const j of jobs) {
+    const run = j.steps.filter(s => s.status === 'running'), q = j.steps.filter(s => s.status === 'queued')
+    for (const s of run) {
+      const e = s.ran_on || s.engine, n = NOW.find(x => x.step === s.id), t = n?.trail || [], ask = S.asks?.some(a => a.job === j.id && a.speaker === s.speaker)
+      const cur = ask ? '허락을 기다리는 중. 아래에서 눌러 주세요' : t.length ? t[t.length - 1] : DOING[s.kind] || '일하는 중', old = (ask ? t : t.slice(0, -1)).filter(x => !/^(생각하는|답을 쓰는|찾은 내용을|자료를 준비)/.test(x)).slice(-4)
+      const part = ['의견', '조사', '토의'].includes(s.topic) ? s.topic : ''
+      h += `<div class="msg ai-msg now" style="--c:${ink(e)}">${face(e, 'work')}<div class="who" style="color:${ink(e)}">${esc(who(s.speaker))}<small>${[s.speaker === E[e] ? '' : esc(E[e] || ''), part].filter(Boolean).join(', ')}</small></div><div class="bub">${old.length ? `<ul>${old.map(x => `<li>${esc(did(x))}</li>`).join('')}</ul>` : ''}<p><em aria-hidden="true"><u></u><u></u><u></u></em><span>${esc(cur)}</span>${n ? `<time data-from="${n.from - n.from % 1000}"></time>` : ''}</p></div></div>`
+    }
+    const f = q[0]
+    if (!run.length && f) {
+      const late = new Date(f.not_before) > new Date(), busy = S.jobs.some(k => k.id !== j.id && k.steps.some(s => s.status === 'running')), v = S.devices.find(d => d.visit && d.engines.includes(f.engine)) && !pcs.some(d => d.online && d.engines.includes(f.engine))
+      const m = late ? `사용 한도가 차서 ${new Date(f.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 이어서 해요` : v ? `${E[f.engine]}가 오기를 기다리고 있어요. 10분 안에 안 오면 다음으로 넘어가요` : !pcs.some(d => d.online) ? 'PC가 꺼져 있어서 기다리고 있어요' : busy ? '다른 업무를 하고 있어요. 끝나면 바로 시작해요' : `${who(f.speaker)} 시작하는 중`
+      h += `<p class="note wait">${late || v ? '' : '<em aria-hidden="true"><u></u><u></u><u></u></em>'}<span>${esc(m)}</span></p>`
+    } else if (vj && q.length) h += `<p class="note next-up">다음 차례: ${[...new Set(q.map(s => who(s.speaker)))].slice(0, 4).map(esc).join(', ')}</p>`
+  }
+  if (put('.nows', h) && near) bottom()
+  tick()
+}
+const tick = () => document.querySelectorAll('.nows [data-from]').forEach(t => { const v = secsText(Math.max(0, Math.round((Date.now() - t.dataset.from) / 1000))); if (t.textContent !== v) t.textContent = v })
+setInterval(tick, 1000)
 // 예전에 쌓인 안내 글의 메뉴 이름도 지금 이름으로 보여 준다
 const fresh = m => { if (m.kind !== 'user') m.body = m.body.replaceAll('[우리 팀]', '[설정]'); return m }
 async function load() {
@@ -554,7 +699,7 @@ function draw() {
   }
   if (put('.log>div', h)) { wireFiles($('.log')); if (near) bottom(); l.querySelectorAll('[data-cpm]').forEach(b => b.onclick = () => copy((VJ?.messages || []).concat([...msgs.values()]).find(m => m.id === +b.dataset.cpm).body, '복사했어요')) }
   l.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { if (!$('.body').classList.contains('two')) go('jobs'); $('#j' + b.dataset.job)?.scrollIntoView({ block: 'start' }) })
-  asksUI(); threadUI(); jobs()
+  asksUI(); threadUI(); jobs(); nowUI(); if (!nowBusy) { clearTimeout(nowT); nowT = setTimeout(pulse, 50) }
   if (tab === 'team' && !($('.team').contains(document.activeElement) && document.activeElement.matches('input,textarea,select,summary'))) team()
 }
 const pretty = m => m.replace(/^gpt-/, 'GPT-').replace(/^(muse)-(\w+)-/, 'Muse $2 ').replace(/^claude-/, '').replace(/-([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/ ([a-z])/g, (_, c) => ' ' + c.toUpperCase()).replace(/^[a-z]/, c => c.toUpperCase())
