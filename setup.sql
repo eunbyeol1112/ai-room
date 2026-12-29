@@ -366,7 +366,7 @@ revoke all on public.wakes from anon, authenticated;
 -- 저장소 버전. 업데이트 파일마다 하나씩 올린다
 create function public.x_ver() returns int
 language sql stable set search_path = '' as $$
-  select 11;
+  select 12;
 $$;
 
 -- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
@@ -939,10 +939,25 @@ begin
           and not exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines)
             and v.last_seen > now() - make_interval(mins => v.visit * 2 + 5)) loop
       update public.steps set status = 'skipped', finished_at = now() where id = op.id;
-      insert into public.messages (workspace_id, job_id, kind, body) values (d.workspace_id, op.job_id, 'system', op.speaker || '는 지금 자리에 없어서 의견을 못 들었어요.'
-        || case when op.app then ' ' || op.speaker || ' 앱에 "단톡방 확인해 줘"라고 한 뒤 다시 물어보면 직접 답해요.' else '' end);
+      insert into public.messages (workspace_id, job_id, kind, body) select d.workspace_id, op.job_id, 'system', t.b
+        from (select op.speaker || case when op.app then '는 지금 자리에 없어요. ' || op.speaker || ' 앱에 "단톡방 확인해 줘"라고 하면 그때 와서 의견을 내요.' else '는 지금 자리에 없어서 의견을 못 들었어요.' end b) t
+        where not exists (select 1 from public.messages m where m.job_id = op.job_id and m.kind = 'system' and m.body = t.b
+          and m.id > coalesce((select max(id) from public.messages where job_id = op.job_id and kind = 'user'), 0));
       perform public.x_end(op.job_id);
     end loop;
+  end if;
+
+  -- 자리에 없어서 의견을 못 낸 앱 AI가 늦게라도 오면 그 질문을 다시 준다 (12시간 안, 최근 것부터 하나씩)
+  if d.visit > 0 and not exists (select 1 from public.steps q join public.jobs jb on jb.id = q.job_id where q.workspace_id = d.workspace_id and jb.status = 'open' and q.engine = any(have) and q.status in ('queued','running')) then
+    select st.id, st.job_id into op from public.steps st join public.jobs jb on jb.id = st.job_id
+      where st.workspace_id = d.workspace_id and st.topic = '의견' and st.role_key is null and st.status = 'skipped' and st.tries = 0 and st.engine = any(have)
+        and jb.status in ('open','done') and st.finished_at > now() - interval '12 hours'
+        and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and e.topic = '의견')
+      order by st.finished_at desc limit 1;
+    if op.id is not null then
+      update public.steps set status = 'queued', finished_at = null, not_before = now() where id = op.id;
+      update public.jobs set status = 'open', done_at = null where id = op.job_id;
+    end if;
   end if;
 
   select st.* into s from public.steps st join public.jobs jb on jb.id = st.job_id
