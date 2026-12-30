@@ -507,7 +507,7 @@ async function enter(id) {
   <nav class="nav" aria-label="메뉴"><div class="brand">AI 단톡방</div><button type="button" class="side" data-mk><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>새 업무</button><button type="button" class="side" data-find><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>업무 검색</button>${[['home', '메인'], ['chat', '단톡방'], ['jobs', '업무'], ['team', '설정']].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}<div class="recent" role="group" aria-label="최근 업무"></div><a class="book" href="guide.html" target="_blank" rel="noopener">가이드북</a></nav>
   <div>${isDemo ? '<div class="demo">체험용 화면이에요. 답변은 미리 써 둔 예시예요.</div>' : ''}<header class="top"><h1></h1><button type="button" class="ic hd" data-find aria-label="업무 검색"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button><button type="button" class="ic hd" data-mk aria-label="새 업무"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button class="pc" data-tab="team"><i></i><span></span></button></header></div>
   <div class="body"><section class="pane home" aria-label="메인"><div class="next"></div><div class="home-asks"></div><div class="crew"></div>${APP || isDemo || store.get('noapp') ? '' : '<div class="getapp"><button class="btn soft" data-app>앱으로 설치</button><button class="btn text" data-noapp>나중에</button></div>'}</section><section class="pane chat" aria-label="단톡방"><div class="jhead"></div><div class="log" tabindex="0"><div></div><div class="nows"></div></div>
-    <div class="asks"></div><form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea></div><button class="btn">보내기</button></div></div></form></section>
+    <div class="asks"></div><form class="say"><div><div class="chips"></div><div class="thread"></div><div class="to" aria-live="polite"></div><div class="atts"></div><div class="picks" role="listbox" aria-label="태그할 AI" hidden></div><div class="box">${isDemo ? '' : `<input type="file" multiple hidden><button type="button" class="ic" data-clip aria-label="파일 붙이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/></svg></button><button type="button" class="ic" data-clock aria-label="업무 예약하기"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/></svg></button>`}<div class="edit"><div class="mirror" aria-hidden="true"></div><textarea aria-label="지시 입력" placeholder="할 일을 적어 주세요" maxlength="4000" rows="1"></textarea>${isDemo ? '' : '<button type="button" class="mic" data-mic aria-label="말로 시키기" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>'}</div><button class="btn">보내기</button></div></div></form></section>
     <section class="pane jobs" aria-label="업무"></section><section class="pane team" aria-label="설정"></section></div></div>`
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { if (b.dataset.tab === 'chat') vj = VJ = null; go(b.dataset.tab); if (S) draw(); if (b.dataset.tab === 'chat') bottom() })
   app.querySelectorAll('[data-find]').forEach(b => b.onclick = find); app.querySelectorAll('[data-mk]').forEach(b => b.onclick = newJob)
@@ -521,7 +521,7 @@ async function enter(id) {
   }
   const fit = () => { ta.style.height = '46px'; ta.style.height = Math.min(150, ta.scrollHeight + 2) + 'px'; tagUI(); if (S) stopUI() }
   $('.box .btn').onclick = async e => { const t = stoppable(); if (!t) return; e.preventDefault(); const b = e.currentTarget; b.disabled = true; try { await api.rpc('cancel_job', { p_job: t.id }); toast('멈췄어요'); await load() } catch (x) { toast(say(x)) } finally { b.disabled = false } }
-  ta.oninput = fit
+  ta.oninput = fit; if ($('[data-mic]')) micOn(ta, $('[data-mic]'))
   ta.onscroll = () => { $('.mirror').scrollTop = ta.scrollTop }; ta.onclick = ta.onfocus = tagUI; ta.onblur = () => { $('.picks').hidden = true }
   ta.onkeydown = e => {
     if (pick.length && !$('.picks').hidden && !e.isComposing) {
@@ -531,7 +531,7 @@ async function enter(id) {
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); f.requestSubmit() } }
   f.onsubmit = async e => {
-    e.preventDefault(); const t = ta.value.trim(), b = $('.box .btn'); if (!t && !atts.length || b.disabled) return
+    e.preventDefault(); hush?.(); const t = ta.value.trim(), b = $('.box .btn'); if (!t && !atts.length || b.disabled) return
     b.disabled = true
     try { await Promise.all(atts.map(a => a.job)); const l = atts.filter(a => a.ok).map(a => a.id); if (!t && !l.length) return; const c = thread(), nid = await api.rpc('send_message', { p_ws: ws, p_body: t, ...(c ? { p_job: c.id } : {}), ...(l.length ? { p_files: l } : {}) }); cont = undefined; if (vj === 'new' && nid) { vj = nid; VJ = null } atts = []; attUI(); ta.value = ''; fit(); await load(); bottom() } catch (x) { toast(say(x)) } finally { b.disabled = false; ta.focus() }
   }
@@ -600,6 +600,48 @@ addEventListener('resize', () => { if ($('.shell')) { go2(); if (tab === 'home')
 const go2 = () => $('.body').classList.toggle('two', matchMedia('(min-width:1000px)').matches && tab === 'chat' && vj !== 'new')
 const bottom = () => { const l = $('.log'); if (l) l.scrollTop = l.scrollHeight }
 // 지금 누가 무엇을 하는지 대화 맨 아래에 보여 준다
+let hush = null
+// 말한 첫머리가 "클로드야", "다들"처럼 부르는 말이면 태그로 바꾼다. 그냥 이름만 나온 문장은 그대로 둔다
+function calledTo(t) {
+  const x = n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), like = { gpt: ['지피티', '쥐피티', '챗지피티', '챗GPT', 'G P T'], claude: ['클라우드', '클로우드'], muse: ['뮤스'], gemini: ['재미나이', '제미니'] }
+  const g = t.match(/^(모두\s?(?:한테|에게|들아|들)|다들|[얘애]들아|골뱅이\s*모두)[\s,.]+(?=\S)/); if (g) return '@모두 ' + t.slice(g[0].length)
+  const l = [...S.ais.filter(a => a.enabled).flatMap(a => [a.name, ...(like[a.key] || [])].map(n => [n, a.name])), ...S.roles.filter(r => r.enabled).map(r => [r.name, r.name])].sort((a, b) => b[0].length - a[0].length)
+  for (const [n, to] of l) { const m = t.match(new RegExp('^(?:골뱅이\\s*' + x(n) + '(?:야|아|님|한테|에게)?|' + x(n) + '\\s?(?:님\\s?(?:한테|에게|께)?|야|아|한테|에게|보고))[\\s,.]+(?=\\S)', 'i')); if (m) return '@' + to + ' ' + t.slice(m[0].length) }
+  return t
+}
+// 말로 시키기: 브라우저에 든 받아쓰기를 쓴다. 보내기 전에 글로 보여 주고, 보내는 것은 사람이 누른다
+function micOn(ta, b) {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition, ph = ta.placeholder
+  const other = () => { toast('여기서는 바로 받아쓸 수 없어요. 키보드의 마이크를 누르고 말해 주세요'); ta.focus() }
+  let rec = null, base = '', quiet = 0, on = false
+  const off = () => { on = false; hush = null; b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', '말로 시키기'); ta.placeholder = ph; const x = rec; rec = null; try { x?.abort() } catch {} }
+  const put = t => { ta.value = (base + (base && t && !/\s$/.test(base) ? ' ' : '') + t).slice(0, ta.maxLength > 0 ? ta.maxLength : 6000); ta.oninput(); ta.scrollTop = ta.scrollHeight }
+  // 한 마디마다 새로 듣는다. 이어 듣기로 두면 안드로이드에서 같은 말이 겹쳐 적힌다
+  const listen = () => {
+    const x = rec = new R(); let heard = '', err = ''; x.lang = 'ko-KR'; x.interimResults = true; x.continuous = false; x.maxAlternatives = 1
+    x.onresult = e => { if (rec !== x) return; heard = [...e.results].map(r => r[0].transcript).join('').trim(); put(heard) }
+    x.onerror = e => { err = e.error }
+    x.onend = () => {
+      if (rec !== x) return
+      if (heard) { put(base ? heard : calledTo(heard)); base = ta.value; quiet = 0 } else quiet++
+      if (err === 'not-allowed' || err === 'audio-capture') { off(); return toast(err === 'audio-capture' ? '마이크를 찾지 못했어요. 연결돼 있는지 봐 주세요' : '마이크가 막혀 있어요. 주소창 왼쪽 표시를 눌러 마이크를 허용해 주세요') }
+      if (err === 'service-not-allowed' || err === 'language-not-supported') { off(); return other() }
+      if (err === 'network') { off(); return toast('받아쓰기에 연결하지 못했어요. 인터넷을 확인해 주세요') }
+      if (!on || quiet >= 2) return off()
+      try { listen() } catch { off() }
+    }
+    x.start()
+  }
+  b.onclick = () => {
+    if (on) { on = false; try { rec?.stop() } catch {} setTimeout(() => { if (!on && hush) off() }, 1500); return }
+    if (!R) return other()
+    base = ta.value.trimEnd(); quiet = 0; on = true; hush = () => { if (!base && ta.value.trim()) put(calledTo(ta.value.trim())); off() }; b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', '그만 듣기'); ta.placeholder = '듣고 있어요. 말해 주세요'
+    try { listen() } catch { off(); other() }
+  }
+  // 듣는 중에 직접 고치면 그 글을 기준으로 이어 적는다
+  ta.addEventListener('keydown', e => { if (on && e.key !== 'Enter') off() })
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) hush?.() })
 let NOW = [], nowT = 0, nowBusy = false
 async function pulse() {
   clearTimeout(nowT); if (nowBusy) return; if (!S || !$('.shell')) return
