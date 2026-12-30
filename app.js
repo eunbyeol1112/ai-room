@@ -558,7 +558,7 @@ function usageList() {
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
 // 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
-const PC_V = 12, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14]]
+const PC_V = 13, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14]]
 const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
 // 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
 const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
