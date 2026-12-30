@@ -201,7 +201,9 @@ create table public.devices (
   todo text not null default '',         -- 단톡방 창에서 누른 일: 이 PC에 새 AI 연결 창이나 폴더 창 열기
   folders jsonb,                         -- PC에서 고른 폴더의 이름만. 전체 위치는 PC에만 둔다
   cloud boolean not null default false,  -- PC가 꺼져 있을 때 대신 일하는 서버
-  ver int not null default 0             -- PC 연결 프로그램의 버전
+  ver int not null default 0,            -- PC 연결 프로그램의 버전
+  called_at timestamptz,                 -- 사람이 앱 AI를 부른 시각. 이때부터 10분만 기다린다
+  called_job uuid                        -- 어느 업무에서 불렀는지
 );
 create table public.pair_codes (
   code_hash bytea primary key,
@@ -366,7 +368,7 @@ revoke all on public.wakes from anon, authenticated;
 -- 저장소 버전. 업데이트 파일마다 하나씩 올린다
 create function public.x_ver() returns int
 language sql stable set search_path = '' as $$
-  select 14;
+  select 15;
 $$;
 
 -- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
@@ -401,7 +403,7 @@ begin
     'roles', (select jsonb_agg(to_jsonb(r) - 'workspace_id' order by sort) from public.roles r where workspace_id = p_ws),
     'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'engines', engines, 'folders', folders, 'ver', ver, 'cloud', cloud,
         'visit', visit, 'wake', exists (select 1 from public.wakes k where k.device_id = d.id), 'online', exists (select 1 from public.wakes k where k.device_id = d.id and k.url <> '' and k.err = '' and k.seen_at is not null) or last_seen > now() - make_interval(mins => case when visit > 0 then visit * 2 + 5 else 3 end) or exists (select 1 from public.steps q where q.device_id = d.id
-            and q.status = 'running' and q.started_at > now() - interval '65 minutes'), 'last_seen', last_seen) order by last_seen desc), '[]')
+            and q.status = 'running' and q.started_at > now() - interval '65 minutes'), 'last_seen', last_seen, 'called_at', called_at) order by last_seen desc), '[]')
         from public.devices d where workspace_id = p_ws),
     'messages', (select coalesce(jsonb_agg(to_jsonb(q) - 'workspace_id' order by q.id), '[]') from
         (select * from public.messages where workspace_id = p_ws and id > p_after order by id desc limit 100) q),
@@ -923,7 +925,7 @@ end $$;
 create function public.w_claim(p_token text, p_ais jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare d public.devices; s public.steps; j public.jobs; r public.roles; ws public.workspaces;
-        have text[]; eng text; maker text; p text; it jsonb; prior text; team text; talk text; help text := ''; t0 int; past text; more text; op record; att jsonb; chr boolean := false; br boolean := false; fds text[]; pcx boolean := false; pf boolean := false; cl boolean := false; outs jsonb;
+        have text[]; eng text; maker text; p text; it jsonb; prior text; team text; talk text; help text := ''; t0 int; past text; more text; op record; att jsonb; chr boolean := false; br boolean := false; fds text[]; pcx boolean := false; pf boolean := false; cl boolean := false; outs jsonb; cj uuid;
 begin
   d := public.x_device(p_token);
   -- 들르는 AI는 자기 이름으로 온 일만 가져간다
@@ -977,15 +979,18 @@ begin
       and (select count(distinct e.engine) from public.steps e where e.job_id = st.job_id and e.topic = '조사' and e.status = 'done') < 2;
     for op in select st.id, st.job_id, st.speaker, exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines)) app
         from public.steps st join public.jobs jb on jb.id = st.job_id
-        where st.workspace_id = d.workspace_id and st.status = 'queued' and jb.status = 'open' and st.topic in ('의견','조사','토의') and st.engine <> all(have) and st.role_key is null
+        where st.workspace_id = d.workspace_id and st.status = 'queued' and jb.status = 'open' and st.engine <> all(have) and st.role_key is null
+          -- 앱 AI를 콕 집어 부른 일도 대신하지 않고 남겨 둔다. 급하다고 한 일만 다른 AI가 한다
+          and (st.topic in ('의견','조사','토의') or st.kind = 'work' and exists (select 1 from public.ais a where a.workspace_id = st.workspace_id and a.key = st.engine and a.name = st.speaker)
+            and exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines))
+            and coalesce((select e.say from public.steps e where e.job_id = jb.id and e.say <> '' order by e.seq desc limit 1), jb.request) !~ '(급하|급해|급한|급히|당장|지금 바로)')
           and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))
           and not exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines)
-            and v.last_seen > now() - make_interval(mins => v.visit * 2 + 5)
-            -- 함께 풀 때는 10분까지만 기다린다
-            and (st.topic = '의견' or greatest(jb.at, (select max(e.finished_at) from public.steps e where e.job_id = st.job_id and e.seq < st.seq)) > now() - interval '10 minutes')) loop
+            -- 사람이 불러서 오는 중일 때만 기다린다
+            and v.called_at > now() - interval '10 minutes' and v.last_seen < v.called_at) loop
       update public.steps set status = 'skipped', finished_at = now() where id = op.id;
       insert into public.messages (workspace_id, job_id, kind, body) select d.workspace_id, op.job_id, 'system', t.b
-        from (select op.speaker || case when op.app then '는 지금 자리에 없어요. ' || op.speaker || ' 앱에 "단톡방 확인해 줘"라고 하면 그때 와서 의견을 내요.' else '는 지금 자리에 없어서 의견을 못 들었어요.' end b) t
+        from (select op.speaker || case when op.app then '는 지금 자리에 없어요. [' || op.speaker || ' 부르기]를 누르면 와서 해요.' else '는 지금 자리에 없어서 의견을 못 들었어요.' end b) t
         where not exists (select 1 from public.messages m where m.job_id = op.job_id and m.kind = 'system' and m.body = t.b
           and m.id > coalesce((select max(id) from public.messages where job_id = op.job_id and kind = 'user'), 0));
       perform public.x_end(op.job_id);
@@ -993,28 +998,37 @@ begin
   end if;
 
   -- 자리에 없어서 의견을 못 낸 앱 AI가 늦게라도 오면 그 질문을 다시 준다 (12시간 안, 최근 것부터 하나씩)
+  if d.visit > 0 then select called_job into cj from public.devices where id = d.id and called_at > now() - interval '1 hour'; end if;
   if d.visit > 0 and not exists (select 1 from public.steps q join public.jobs jb on jb.id = q.job_id where q.workspace_id = d.workspace_id and jb.status = 'open' and q.engine = any(have) and q.status in ('queued','running')) then
     select st.id, st.job_id into op from public.steps st join public.jobs jb on jb.id = st.job_id
-      where st.workspace_id = d.workspace_id and st.topic = '의견' and st.role_key is null and st.status = 'skipped' and st.tries = 0 and st.engine = any(have)
-        and jb.status in ('open','done') and st.finished_at > now() - interval '12 hours'
-        and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and e.topic = '의견')
-      order by st.finished_at desc limit 1;
+      where st.workspace_id = d.workspace_id and st.role_key is null and st.kind = 'work' and st.status = 'skipped' and st.tries = 0 and st.engine = any(have)
+        and (coalesce(st.topic, '') not in ('조사','토의') or st.topic = '조사' and jb.status = 'open' and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq > st.seq and (e.say <> '' or e.kind = 'report' and e.status <> 'queued')))
+        and jb.status in ('open','done') and (st.finished_at > now() - interval '12 hours' or jb.id = cj)
+        and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and e.topic is not distinct from st.topic and coalesce(st.topic, '') <> '조사')
+      order by (jb.id is not distinct from cj) desc, st.finished_at desc limit 1;
     if op.id is not null then
       update public.steps set status = 'queued', finished_at = null, not_before = now() where id = op.id;
       update public.jobs set status = 'open', done_at = null where id = op.job_id;
     else
       -- 함께 푼 일이 끝난 뒤에 왔으면 빠진 것을 보태고, 팀장이 결론에 반영한다
       select st.id, st.job_id, st.speaker, st.engine into op from public.steps st join public.jobs jb on jb.id = st.job_id
-        where st.workspace_id = d.workspace_id and st.topic = '조사' and st.status = 'skipped' and st.tries = 0 and st.engine = any(have) and jb.status = 'done' and st.finished_at > now() - interval '12 hours'
+        where st.workspace_id = d.workspace_id and st.topic = '조사' and st.status = 'skipped' and st.tries = 0 and st.engine = any(have) and jb.status = 'done' and (st.finished_at > now() - interval '12 hours' or jb.id = cj)
           and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and (e.status = 'done' or e.topic = '의견'))
           and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq > st.seq and e.say <> '')
-        order by st.finished_at desc limit 1;
+        order by (jb.id is not distinct from cj) desc, st.finished_at desc limit 1;
+      -- 처음에 부르지 않았던 업무라도, 그 업무에서 불렀으면 결과를 읽고 의견을 보탠다
+      if op.id is null and cj is not null then
+        select st.id, st.job_id, a.name speaker, a.key engine into op from public.steps st join public.jobs jb on jb.id = st.job_id join public.ais a on a.workspace_id = jb.workspace_id and a.key = any(have)
+          where jb.id = cj and jb.workspace_id = d.workspace_id and jb.status = 'done' and st.status = 'done' and st.kind in ('work','report')
+            and not exists (select 1 from public.steps e where e.job_id = cj and e.engine = a.key and e.status = 'done' and e.finished_at > (select called_at from public.devices where id = d.id)) order by st.seq desc limit 1;
+      end if;
       if op.id is not null then
         select max(seq) into t0 from public.steps where job_id = op.job_id;
         insert into public.steps (job_id, workspace_id, seq, kind, topic, speaker, engine, instruction) values (op.job_id, d.workspace_id, t0 + 1, 'work', '의견', op.speaker, op.engine,
           '팀이 이미 조사하고 결론을 냈고 너는 늦게 왔다. 앞의 조사, 토의, 결론을 모두 읽고 네가 아는 것과 찾을 수 있는 것으로 보탠다. 이름을 부르며 말한다. 결론에서 틀렸거나 빠진 것을 근거와 함께 짚고, 더 나은 안이 있으면 완성본으로 낸다. 같은 말은 되풀이하지 않는다. 1200자 이내.');
         perform public.x_add_step(op.job_id, d.workspace_id, t0 + 2, 'report', 'leader', '늦은 의견 반영');
         update public.jobs set status = 'open', done_at = null, at = now() where id = op.job_id;
+        update public.devices set called_job = null where id = d.id;
         t0 := null;
       end if;
     end if;
@@ -1025,12 +1039,10 @@ begin
       and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))
     and st.engine <> '' and (st.kind <> 'gather' or st.engine = any(have) and not (cl and exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit = 0 and not v.cloud)))  -- 기록 정리는 본인만, 다른 업무가 없을 때 한다
       and case when d.visit > 0 then st.engine = any(have) and st.kind not in ('bid','gather')
-        -- 들르는 AI의 일은 올 때까지 기다린다. 두 번 거르거나 급한 일이면 PC의 AI가 대신한다
+        -- 들르는 AI가 맡은 역할은 사람이 불러서 오는 중일 때만 기다리고, 아니면 PC의 AI가 바로 대신한다
         else st.engine = any(have) or coalesce(st.topic, '') not in ('의견','조사','토의') and (coalesce((select e.say from public.steps e where e.job_id = jb.id and e.say <> '' order by e.seq desc limit 1), jb.request) ~ '(급하|급해|급한|급히|당장|지금 바로)' or not exists (
           select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines)
-            and v.last_seen > now() - make_interval(mins => v.visit * 2 + 5)
-            and greatest(jb.at, st.not_before, (select max(e.finished_at) from public.steps e where e.job_id = st.job_id and e.seq < st.seq))
-                > now() - make_interval(mins => v.visit * 2 + 5))) end
+            and v.called_at > now() - interval '10 minutes' and v.last_seen < v.called_at)) end
     order by (st.kind = 'gather'), jb.at, st.seq, st.id limit 1;
   if s.id is null then return null; end if;
 
@@ -1648,6 +1660,16 @@ begin
   return jsonb_build_object('token', t, 'room', (select name from public.workspaces where id = c.workspace_id), 'you', nm, 'every_minutes', c.visit);
 end $$;
 
+-- 사람이 단톡방에서 앱 AI를 부른다. 어느 업무에서 불렀는지 적어 두면 왔을 때 그 일부터 한다
+create function public.call_app(p_ws uuid, p_engine text, p_job uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if public.my_role(p_ws) is null then raise exception 'no_permission'; end if;
+  if p_job is not null and not exists (select 1 from public.jobs where id = p_job and workspace_id = p_ws) then raise exception 'no_permission'; end if;
+  update public.devices set called_at = now(), called_job = p_job where workspace_id = p_ws and visit > 0 and p_engine = any(engines);
+  if not found then raise exception 'no_app'; end if;
+end $$;
+
 create function public.visit_work(p_token text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare w jsonb;
@@ -1752,8 +1774,7 @@ begin
       continue when not exists (select 1 from public.steps st join public.jobs j on j.id = st.job_id where st.workspace_id = k.workspace_id and j.status = 'open' and st.kind <> 'gather'
         and (st.status = 'queued' and st.not_before <= now()
             and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))
-            and not exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines) and v.last_seen > now() - make_interval(mins => v.visit * 2 + 5)
-              and greatest(j.at, st.not_before, (select max(e.finished_at) from public.steps e where e.job_id = st.job_id and e.seq < st.seq)) > now() - make_interval(mins => v.visit * 2 + 5))
+            and not exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines) and v.called_at > now() - interval '10 minutes' and v.last_seen < v.called_at)
           or st.status = 'running' and exists (select 1 from public.devices v where v.id = st.device_id and v.visit = 0 and v.ver >= 9 and v.last_seen < now() - interval '5 minutes')));
       perform public.x_fire(k.workspace_id);
     exception when others then null; end;
@@ -1833,7 +1854,7 @@ grant execute on function public.my_role(uuid), public.create_workspace(text), p
   public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.db_update(uuid, text, text), public.wake_new(uuid), public.wake_set(uuid, text, text), public.join_job(uuid, uuid), public.job_view(uuid, uuid), public.search_jobs(uuid, text, timestamptz), public.set_job(uuid, text, boolean, boolean), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
   public.save_role(uuid, text, text, text, boolean), public.add_role(uuid, text, text, text),
   public.remove_role(uuid, text), public.set_pick(uuid, text, text), public.save_intake(uuid, text, text),
-  public.gather_start(uuid), public.merge_intakes(uuid), public.set_note(bigint, boolean), public.set_ai(uuid, text, boolean), public.make_pair_code(uuid), public.make_visit_code(uuid, text), public.add_app_ai(uuid, text), public.pc_add_ai(uuid, text), public.remove_device(uuid) to authenticated;
+  public.gather_start(uuid), public.merge_intakes(uuid), public.set_note(bigint, boolean), public.set_ai(uuid, text, boolean), public.make_pair_code(uuid), public.make_visit_code(uuid, text), public.call_app(uuid, text, uuid), public.add_app_ai(uuid, text), public.pc_add_ai(uuid, text), public.remove_device(uuid) to authenticated;
 grant execute on function public.w_pair(text, text), public.w_beat(text), public.w_now(text, uuid, text), public.w_todo(text), public.w_usage(text, text, jsonb), public.w_folders(text, jsonb, int), public.w_ask(text, uuid, text, text, text, uuid), public.w_answer(text, uuid, boolean), public.w_file(text, uuid, int), public.w_file_new(text, uuid, text, text, int), public.w_file_put(text, uuid, int, text), public.w_claim(text, jsonb), public.w_finish(text, uuid, text, text, jsonb, text),
   public.cloud_work(text), public.cloud_done(text, uuid, text, jsonb), public.visit_join(text), public.visit_work(text), public.visit_done(text, uuid, text), public.visit_share(text, text) to anon;
 

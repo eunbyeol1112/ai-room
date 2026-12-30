@@ -558,7 +558,7 @@ function usageList() {
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
 // 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
-const PC_V = 13, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14]]
+const PC_V = 13, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14], ['015_call', s => s.v >= 15]]
 const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
 // 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
 const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
@@ -619,6 +619,28 @@ async function pulse() {
 const did = x => x.replace(/(찾|읽)는 중(?=:|$)/, (_, a) => a === '찾' ? '찾아봄' : '읽음').replace(/보는 중(?=:|$)/, '봄').replace(/가져오는 중(?=:|$)/, '가져옴').replace(/만드는 중(?=:|$)/, '만듦').replace(/올리는 중$/, '올림').replace(/기다리는 중$/, '기다림').replace(/하는 중(?=:|$)/, '함')
 const secsText = n => n < 60 ? n + '초' : Math.floor(n / 60) + '분 ' + n % 60 + '초'
 const DOING = { plan: '누가 할지 정하는 중', bid: '누가 맡을지 생각하는 중', review: '확인하는 중', report: '결론을 정리하는 중', gather: '기록을 읽는 중', merge: '업무 정보를 합치는 중' }
+// 앱으로 쓰는 AI(뮤즈)는 앱이 스스로 깨어나지 않는다. 부르는 말을 복사하고 그 앱을 열어 준다
+const APPS = { muse: 'https://muse.ai/' }, callText = '단톡방 확인해 줘. 저장해 둔 방법으로 지금 바로 할 일을 받아서 하고 결과를 올려 줘. 할 일이 더 없다고 나올 때까지 이어서 확인해 줘.'
+const appAI = () => S.v >= 15 && !isDemo ? S.ais.filter(a => a.enabled && S.devices.some(d => d.visit && d.engines.includes(a.key)) && !S.devices.some(d => !d.visit && d.online && d.engines.includes(a.key))) : []
+const callBtn = a => `<button type="button" class="call" data-call="${esc(a.key)}" style="--c:${ink(a.key)}">${esc(a.name)} 부르기</button>`
+let calling = null
+function callUp(k) {
+  const nm = E[k], url = APPS[k], j = vj && vj !== 'new' ? vj : null
+  // 복사와 새 창은 누른 순간에만 된다. 먼저 하고 나서 단톡방에 알린다
+  const cp = navigator.clipboard?.writeText(callText).then(() => true, () => false) || Promise.resolve(false); if (url) window.open(url, '_blank', 'noopener')
+  $('dialog')?.remove(); const d = document.createElement('dialog'); d.className = 'callup'; calling = { k, at: Date.now(), d }
+  d.innerHTML = `<h2>${esc(nm)} 부르기</h2><p>${url ? `${esc(nm)} 창을 열었어요. 거기에 <b>붙여 넣고 보내기</b>만 하면 바로 와서 일해요.` : `${esc(nm)} 앱을 열어서 <b>붙여 넣고 보내면</b> 바로 와서 일해요.`}</p><p class="ct">${esc(callText)}</p><p class="cs" role="status"><em aria-hidden="true"><u></u><u></u><u></u></em><span>${esc(nm)}를 기다리는 중</span></p><div class="row"><button class="btn soft" data-x>닫기</button><button class="btn soft" data-c>다시 복사</button>${url ? `<a class="btn" href="${url}" target="_blank" rel="noopener">${esc(nm)} 열기</a>` : ''}</div>`
+  document.body.append(d); const tm = setInterval(() => { if (Date.now() - calling?.at < 6e5 && !document.hidden) load() }, 4000); d.onclose = () => { clearInterval(tm); d.remove(); if (calling?.d === d) calling = null }; $('[data-x]', d).onclick = () => d.close(); $('[data-c]', d).onclick = () => copy(callText, '복사했어요'); d.showModal()
+  cp.then(ok => { if (!ok) $('p', d).insertAdjacentHTML('afterend', '<p class="hint">자동 복사가 안 됐어요. [다시 복사]를 눌러 주세요.</p>') })
+  api.rpc('call_app', { p_ws: ws, p_engine: k, p_job: j }).then(load, e => { $('.cs', d).textContent = say(e) })
+}
+function callSee() {
+  if (!calling?.d.isConnected) return
+  const v = S.devices.find(x => x.visit && x.engines.includes(calling.k)); if (!v?.called_at || new Date(v.last_seen) <= new Date(v.called_at)) return
+  const run = S.jobs.some(j => j.steps.some(s => s.status === 'running' && (s.ran_on || s.engine) === calling.k)), cs = $('.cs', calling.d)
+  if (cs) cs.innerHTML = `<b>${esc(E[calling.k])}가 왔어요.</b> ${run ? '지금 일하고 있어요.' : '할 일을 확인했어요.'}`
+}
+const sleepers = () => { const j = vj && vj !== 'new' ? S.jobs.find(j => j.id === vj) || VJ?.job : null; return j ? appAI().filter(a => { const l = j.steps.filter(s => s.engine === a.key && !s.role_key && s.kind === 'work'); return l.length && l.at(-1).status === 'skipped' && !l.some(s => s.status === 'running' || s.status === 'queued') }) : [] }
 function nowUI() {
   const l = $('.log'), el = $('.nows'); if (!el || !S) return
   const near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
@@ -635,11 +657,13 @@ function nowUI() {
     const f = q[0]
     if (!run.length && f) {
       const late = new Date(f.not_before) > new Date(), busy = S.jobs.some(k => k.id !== j.id && k.steps.some(s => s.status === 'running')), v = S.devices.find(d => d.visit && d.engines.includes(f.engine)) && !pcs.some(d => d.online && d.engines.includes(f.engine))
-      const m = late ? `사용 한도가 차서 ${new Date(f.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 이어서 해요` : v ? `${E[f.engine]}가 오기를 기다리고 있어요. 10분 안에 안 오면 다음으로 넘어가요` : !pcs.some(d => d.online) ? 'PC가 꺼져 있어서 기다리고 있어요' : busy ? '다른 업무를 하고 있어요. 끝나면 바로 시작해요' : `${who(f.speaker)} 시작하는 중`
+      const m = late ? `사용 한도가 차서 ${new Date(f.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 이어서 해요` : v ? `${E[f.engine]}가 오는 중이에요. 10분 안에 안 오면 먼저 진행해요` : !pcs.some(d => d.online) ? 'PC가 꺼져 있어서 기다리고 있어요' : busy ? '다른 업무를 하고 있어요. 끝나면 바로 시작해요' : `${who(f.speaker)} 시작하는 중`
       h += `<p class="note wait">${late || v ? '' : '<em aria-hidden="true"><u></u><u></u><u></u></em>'}<span>${esc(m)}</span></p>`
     } else if (vj && q.length) h += `<p class="note next-up">다음 차례: ${[...new Set(q.map(s => who(s.speaker)))].slice(0, 4).map(esc).join(', ')}</p>`
   }
+  const sl = sleepers(); if (sl.length) h += `<div class="note come"><span>${sl.map(a => esc(a.name)).join(', ')}는 아직 안 왔어요. 부르면 여기까지 읽고 바로 일해요.</span>${sl.map(callBtn).join('')}</div>`
   if (put('.nows', h) && near) bottom()
+  callSee()
   tick()
 }
 const tick = () => document.querySelectorAll('.nows [data-from]').forEach(t => { const v = secsText(Math.max(0, Math.round((Date.now() - t.dataset.from) / 1000))); if (t.textContent !== v) t.textContent = v })
@@ -682,8 +706,9 @@ function draw() {
     const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit) ? by[0].visit : 0
     const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? '부르면 와요' : up ? '대기 중' : '자리 비움'
     return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small>${use(e)}</button>` }).join('')}</div>`)) seats()
-  put('.chips', (isDemo ? '' : '<button type="button" data-at="모두">@모두</button>') + S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
+  put('.chips', appAI().map(callBtn).join('') + (isDemo ? '' : '<button type="button" data-at="모두">@모두</button>') + S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
   app.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const t = $('.box textarea'), a = '@' + b.dataset.at + ' '; if (tab !== 'chat') go('chat'); if (!t.value.includes(a)) t.value = a + t.value; t.focus(); t.oninput() })
+  if (!app.callOn) { app.callOn = true; app.addEventListener('click', e => { const b = e.target.closest?.('[data-call]'); if (b) callUp(b.dataset.call) }) }
   listUI(); headUI(); go2()
   const l = $('.log'), near = l.scrollHeight - l.scrollTop - l.clientHeight < 90
   let day = '', h = ''; const last = {}
@@ -881,7 +906,7 @@ function team() {
   const ad = S.me === 'admin', dis = ad ? '' : 'disabled'
   $('.team').innerHTML = `<div class="wrap">${updUI()}<div class="stabs" role="tablist" aria-label="설정 종류">${TABS.filter(t => t[0] !== 'perm' || !isDemo).map(([k, n]) => `<button type="button" role="tab" data-st="${k}">${n}${k === 'know' && newNotes ? `<span class="count">${newNotes}</span>` : ''}</button>`).join('')}</div>
   ${sec('link', `<h2>연결</h2>
-  ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '요즘 안 들러요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.wake ? (d.online ? '연결됨, PC가 꺼져 있을 때 GPT 몫까지 대신 일해요' : '연결을 끝내지 않았어요') : d.cloud ? (d.online ? '켜짐, PC가 꺼져 있을 때 대신 일해요' : '꺼짐') : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
+  ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '부르면 와요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.wake ? (d.online ? '연결됨, PC가 꺼져 있을 때 GPT 몫까지 대신 일해요' : '연결을 끝내지 않았어요') : d.cloud ? (d.online ? '켜짐, PC가 꺼져 있을 때 대신 일해요' : '꺼짐') : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
   ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
   ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) || MAC ? 'soft' : ''}" data-pc>윈도우에 설치</button><button class="btn ${S.devices.some(d => !d.visit) || !MAC ? 'soft' : ''}" data-mac>맥에 설치</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}일할 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 막히면 <a href="guide.html#pc" target="_blank" rel="noopener">가이드북</a>을 보세요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
   ${cloudUI(ad)}`)}
