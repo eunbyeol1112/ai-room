@@ -978,7 +978,13 @@ function setTab(k) {
   T.querySelectorAll('[data-st]').forEach(x => { const on = x.dataset.st === k; x.setAttribute('aria-selected', on); x.tabIndex = on ? 0 : -1 })
   const b = $(`[data-st="${k}"]`, T), l = b?.parentNode; if (l) l.scrollLeft = b.offsetLeft - (l.clientWidth - b.offsetWidth) / 2
 }
+// 다른 창에 다녀오는 동안 화면이 새로 그려져도 적던 글을 남긴다
 function team() {
+  const keep = [...document.querySelectorAll('[data-wf] input, [data-bf] input')].filter(x => x.value !== x.defaultValue && !x.form.done).map(x => [x.form.hasAttribute('data-wf') ? '[data-wf]' : '[data-bf]', x.name, x.value])
+  team0()
+  for (const [f, n, v] of keep) { const x = document.querySelector(`${f} [name=${n}]`); if (x) x.value = v }
+}
+function team0() {
   if (!S) return
   const sec = (k, h) => `<section data-tb="${k}" role="tabpanel" aria-label="${TABS.find(t => t[0] === k)[1]}" hidden>${h}</section>`, newNotes = S.me === 'admin' ? S.notes.filter(n => !n.ok).length + (S.workspace.draft ? 1 : 0) : 0
   const ad = S.me === 'admin', dis = ad ? '' : 'disabled'
@@ -1032,9 +1038,9 @@ const wn = $('[data-wn]', T); if (wn) wn.onclick = act(async () => {
   const bc = $('[data-bc]', T); if (bc) bc.onclick = act(() => copy(bellText(), '복사했어요. ChatGPT 새 채팅에 붙여 넣으세요'))
   const bt = $('[data-bt]', T); if (bt) bt.onclick = act(async () => { const t0 = new Date(S.bell.seen || 0); bellOpen = true; const c = await api.rpc('bell_ring', { p_ws: ws }); rev = null; await load(); team(); if (c === 201) bellWait(t0) })
   const bf = $('[data-bf]', T); if (bf) bf.onsubmit = async e => { e.preventDefault(); const b = $('.btn', bf); b.disabled = true
-    try { await api.rpc('bell_set', { p_ws: ws, p_repo: bf.u.value, p_key: bf.k.value }); bellOpen = true; rev = null; await load(); team(); toast('저장소를 연결했어요') } catch (x) { toast(say(x)); b.disabled = false } }
+    try { await api.rpc('bell_set', { p_ws: ws, p_repo: bf.u.value, p_key: bf.k.value }); bf.done = true; bellOpen = true; rev = null; await load(); team(); toast('저장소를 연결했어요') } catch (x) { toast(say(x)); b.disabled = false } }
   const wf = $('[data-wf]', T); if (wf) wf.onsubmit = async e => { e.preventDefault(); const b = $('.btn', wf); b.disabled = true
-    try { await api.rpc('wake_set', { p_ws: ws, p_url: wf.u.value, p_key: wf.k.value }); cloudOpen = true; rev = null; await load(); team(); wakeWait() } catch (x) { toast(say(x)); b.disabled = false } }
+    try { await api.rpc('wake_set', { p_ws: ws, p_url: wf.u.value, p_key: wf.k.value }); wf.done = true; cloudOpen = true; rev = null; await load(); team(); wakeWait() } catch (x) { toast(say(x)); b.disabled = false } }
   const ua = $('[data-uall]', T); if (ua) ua.onclick = act(async b => {
     b.textContent = '업데이트하는 중'
     try { for (const n of oldDb()) await api.rpc('db_update', { p_ws: ws, p_name: n, p_sha: await hex(await dbText(n)) }) } catch (e) { updHand = true; setTimeout(team, 100); throw e }
