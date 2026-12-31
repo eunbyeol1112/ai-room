@@ -108,12 +108,16 @@ footer{margin-top:64px;background:var(--sky);padding:44px 24px 56px;text-align:c
 <h3>이렇게 시켜 보세요</h3><ul class="say"><li><button type="button" data-copy>바탕 화면에서 견적서 찾아서 금액만 정리해 줘</button><span>이름으로 찾아 읽어요.</span></li><li><button type="button" data-copy>이 결과를 문서 폴더에 엑셀로 저장해 줘</button><span>파일을 만들어 넣어요.</span></li><li><button type="button" data-copy>다운로드 폴더의 사진을 날짜별로 정리해 줘</button><span>옮길 목록을 먼저 보여 줘요.</span></li></ul>
 <div class="note"><b>읽은 파일은 AI 회사로 보내져요:</b> 고객 개인정보가 든 폴더는 고르지 마세요. GPT에게는 정해진 폴더만 보라고 지시하지만, GPT 프로그램 자체는 다른 파일도 읽을 수 있어요. 민감한 자료가 많은 컴퓨터라면 [설정]의 [AI]에서 GPT를 쉬게 하거나 다른 컴퓨터에 연결하세요.</div></section>
 
-<section id="server"><h2>PC가 꺼져 있어도 쓰기</h2><p>클로드 유료 구독이 있으면 추가 요금 없이 돼요. PC가 꺼져 있을 때 단톡방에 일을 시키면, 클로드가 클로드 회사 컴퓨터에서 깨어나 GPT 몫까지 대신 해요. PC를 켜면 다시 PC에서 다 같이 일해요.</p>
+<section id="server"><h2>PC가 꺼져 있어도 클로드 쓰기</h2><p>클로드 유료 구독이 있으면 추가 요금 없이 돼요. PC가 꺼져 있을 때 단톡방에 일을 시키면, 클로드가 클로드 회사 컴퓨터에서 깨어나 GPT 몫까지 대신 해요. PC를 켜면 다시 PC에서 다 같이 일해요.</p>
 <h3>한 번만 연결하기</h3><p>컴퓨터 화면에서 하는 게 편해요. 10분쯤 걸려요.</p>
-<ol class="do"><li><b>단톡방 [설정]의 [연결]에서 [PC가 꺼져 있어도 쓰기]를 열고 [지시문 복사]를 눌러요.</b></li><li><b><a href="https://claude.ai/code/routines" target="_blank" rel="noopener">클로드 예약 작업</a>에서 새 작업을 만들어요.</b> 이름은 "단톡방", 지침에는 복사한 글을 붙여 넣어요. 모델은 소넷(Sonnet)을 고르면 사용량을 덜 써요. 저장소(Repository)는 [없음]으로 둬요.</li><li><b>환경의 인터넷 허용(Network access)을 바꿔요.</b> [Limited]를 고르고 허용 주소(Allowed domains)에 단톡방 설정에서 복사한 내 저장소 주소를 넣어요.</li><li><b>시작 조건(Trigger)은 [API]를 골라 만들어요.</b> 나온 주소와 토큰을 단톡방 설정에 넣고 [연결 확인]을 눌러요. 토큰은 한 번만 보여요.</li><li><b>[설정]에 "연결됨"으로 보이면 끝이에요.</b></li></ol>
+<ol class="do"><li><b>단톡방 [설정]의 [연결]에서 [PC가 꺼져 있어도 클로드 쓰기]를 열고 [지시문 복사]를 눌러요.</b></li><li><b><a href="https://claude.ai/code/routines" target="_blank" rel="noopener">클로드 예약 작업</a>에서 새 작업을 만들어요.</b> 이름은 "단톡방", 지침에는 복사한 글을 붙여 넣어요. 모델은 소넷(Sonnet)을 고르면 사용량을 덜 써요. 저장소(Repository)는 [없음]으로 둬요.</li><li><b>환경의 인터넷 허용(Network access)을 바꿔요.</b> [Limited]를 고르고 허용 주소(Allowed domains)에 단톡방 설정에서 복사한 내 저장소 주소를 넣어요.</li><li><b>시작 조건(Trigger)은 [API]를 골라 만들어요.</b> 나온 주소와 토큰을 단톡방 설정에 넣고 [연결 확인]을 눌러요. 토큰은 한 번만 보여요.</li><li><b>[설정]에 "연결됨"으로 보이면 끝이에요.</b></li></ol>
 <h3>되는 일과 안 되는 일</h3><ul><li><b>돼요:</b> 글, 기획, 조사, 붙인 파일로 일하기, 파일 만들기, 예약한 업무.</li><li><b>안 돼요:</b> PC 폴더의 파일, 로그인한 크롬 작업. PC를 켜고 이어서 말하면 돼요. 인터넷 허용을 [Limited]로 두면 다른 사이트의 링크도 못 열 수 있어요.</li><li><b>조금 느려요:</b> 1분마다 확인해서 깨우니, 답이 오기까지 몇 분 걸려요.</li></ul>
 <div class="note"><b>구독 사용량을 같이 써요:</b> 클로드 한도가 차면 다시 채워질 때까지 쉬어요. 토큰은 다른 사람에게 보내지 마세요. 그만 쓰려면 [설정]의 [연결]에서 연결을 해제해요. 클로드의 예약 작업은 아직 시험 중인 기능이라 화면이 조금 다를 수 있어요.</div></section>
 
+<section id="gptcloud"><h2>PC가 꺼져 있어도 GPT 쓰기</h2><p>ChatGPT Plus 이상이면 추가 요금 없이 돼요. PC가 꺼져 있을 때 GPT 차례가 오면, 단톡방이 내 비공개 GitHub 저장소에 알림을 남기고 ChatGPT가 그걸 보고 와서 일해요. 보통 1~3분 걸려요. PC가 켜져 있으면 지금처럼 PC의 GPT가 해요.</p>
+<p>컴퓨터에서 한 번만 해 두면 그다음부터 휴대폰에서 돼요. 단톡방 [설정]의 [연결]에서 [PC가 꺼져 있어도 GPT 쓰기]를 열고 적힌 순서대로 하세요.</p>
+<ol class="do"><li><b>GitHub에 알림용 저장소를 만들어요.</b> 이름은 ai-room-bell, 비공개(Private)로 두세요.</li><li><b>토큰을 만들어 저장소 주소와 함께 단톡방에 넣고 [저장소 연결]을 눌러요.</b> 토큰은 ai-room-bell 저장소 하나만 고르세요. 만든 토큰은 다른 사람에게 보내지 마세요.</li><li><b>ChatGPT에서 GitHub를 연결해요.</b> 여기서도 ai-room-bell만 허용하면 돼요. ChatGPT [설정]의 [데이터 관리]에서 [Work 네트워크 액세스]도 켜요.</li><li><b>[글 복사]를 누르고 ChatGPT 새 채팅에 붙여 넣어 보내요.</b> "단톡방" 작업을 만들었다고 답하면 돼요.</li><li><b>[시험하기]를 눌러요.</b> 잠시 뒤 연결됐다고 뜨면 끝이에요.</li></ol>
+<p>GitHub에는 대화 내용이 올라가지 않아요. 한 번 쓰고 버리는 열쇠만 남아요. PC 안의 파일은 못 보고, ChatGPT 사용량을 같이 써요. 토큰은 1년이 지나면 새로 만들어 넣어야 해요.</p></section>
 <section id="fix"><h2>안 될 때</h2>
 <div class="tw"><table><tr><th>이럴 때</th><th>이렇게 하세요</th></tr>
 <tr><td>오른쪽 위에 [PC 꺼짐]이라고 나와요</td><td>윈도우는 '시작하기'를 다시 두 번 눌러요. 맥은 다시 로그인하거나 '시작하기'를 다시 열어요. 절전 모드에서는 일하지 않으니 전원 설정에서 절전을 꺼 두세요.</td></tr>

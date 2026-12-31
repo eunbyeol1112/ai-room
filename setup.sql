@@ -365,10 +365,20 @@ create table public.wakes (
 alter table public.wakes enable row level security;
 revoke all on public.wakes from anon, authenticated;
 
+-- PC 없이 GPT 부르기: 비공개 GitHub 저장소에 댓글로 알리면 ChatGPT의 자동 작업이 온다
+create table public.bells (
+  workspace_id uuid primary key references public.workspaces on delete cascade,
+  device_id uuid not null references public.devices on delete cascade,
+  repo text not null, key text not null, pr int not null,
+  fired_at timestamptz, seen_at timestamptz, tries int not null default 0, err text not null default ''
+);
+alter table public.bells enable row level security;
+revoke all on public.bells from anon, authenticated;
+
 -- 저장소 버전. 업데이트 파일마다 하나씩 올린다
 create function public.x_ver() returns int
 language sql stable set search_path = '' as $$
-  select 15;
+  select 16;
 $$;
 
 -- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
@@ -390,6 +400,7 @@ begin
     'workspace', (select jsonb_build_object('id', id, 'name', name, 'guide', guide, 'draft', guide_draft) from public.workspaces where id = p_ws),
     'me', public.my_role(p_ws), 'v', public.x_ver(),
     'wake', (select jsonb_build_object('set', url <> '', 'seen', seen_at, 'fired', fired_at, 'err', err, 'timer', exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron')) from public.wakes where workspace_id = p_ws),
+    'bell', (select jsonb_build_object('repo', b.repo, 'pr', b.pr, 'fired', b.fired_at, 'err', b.err, 'seen', b.seen_at) from public.bells b where b.workspace_id = p_ws),
     'recent', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'title', title, 'status', status, 'at', at, 'pinned', pinned) order by pinned desc, at desc), '[]') from (
         select * from public.jobs k where workspace_id = p_ws and not hidden and not exists (select 1 from public.steps g where g.job_id = k.id and g.kind in ('gather','merge')) order by pinned desc, at desc limit 60) q),
     'browser', (select browser from public.workspaces where id = p_ws), 'pcfiles', (select pcfiles from public.workspaces where id = p_ws),
@@ -402,7 +413,7 @@ begin
     'picks', (select coalesce(jsonb_agg(to_jsonb(k) - 'workspace_id' order by topic), '[]') from public.picks k where workspace_id = p_ws),
     'roles', (select jsonb_agg(to_jsonb(r) - 'workspace_id' order by sort) from public.roles r where workspace_id = p_ws),
     'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'engines', engines, 'folders', folders, 'ver', ver, 'cloud', cloud,
-        'visit', visit, 'wake', exists (select 1 from public.wakes k where k.device_id = d.id), 'online', exists (select 1 from public.wakes k where k.device_id = d.id and k.url <> '' and k.err = '' and k.seen_at is not null) or last_seen > now() - make_interval(mins => case when visit > 0 then visit * 2 + 5 else 3 end) or exists (select 1 from public.steps q where q.device_id = d.id
+        'visit', visit, 'wake', exists (select 1 from public.wakes k where k.device_id = d.id), 'bell', exists (select 1 from public.bells b where b.device_id = d.id), 'online', exists (select 1 from public.bells b where b.device_id = d.id and b.err = '' and b.tries < 3 and b.seen_at is not null) or exists (select 1 from public.wakes k where k.device_id = d.id and k.url <> '' and k.err = '' and k.seen_at is not null) or last_seen > now() - make_interval(mins => case when visit > 0 then visit * 2 + 5 else 3 end) or exists (select 1 from public.steps q where q.device_id = d.id
             and q.status = 'running' and q.started_at > now() - interval '65 minutes'), 'last_seen', last_seen, 'called_at', called_at) order by last_seen desc), '[]')
         from public.devices d where workspace_id = p_ws),
     'messages', (select coalesce(jsonb_agg(to_jsonb(q) - 'workspace_id' order by q.id), '[]') from
@@ -973,6 +984,7 @@ begin
 
   -- 의견은 다른 AI가 대신 말하지 않는다. 자리에 없는 AI는 건너뛰고 알린다
   if d.visit = 0 then
+    if 'gpt' <> all(have) then perform public.x_bell(d.workspace_id); end if;
     -- 조사한 AI가 하나뿐이면 혼자 토의하지 않는다
     update public.steps st set status = 'skipped', tries = 1, finished_at = now() where st.workspace_id = d.workspace_id and st.status = 'queued' and st.topic = '토의'
       and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.topic = '조사' and e.status in ('queued','running'))
@@ -1668,6 +1680,11 @@ begin
   if p_job is not null and not exists (select 1 from public.jobs where id = p_job and workspace_id = p_ws) then raise exception 'no_permission'; end if;
   update public.devices set called_at = now(), called_job = p_job where workspace_id = p_ws and visit > 0 and p_engine = any(engines);
   if not found then raise exception 'no_app'; end if;
+  -- 알림이 연결된 AI는 붙여 넣지 않아도 바로 부른다
+  if exists (select 1 from public.bells b join public.devices d on d.id = b.device_id where b.workspace_id = p_ws and p_engine = any(d.engines) and (b.fired_at is null or b.fired_at < now() - interval '20 seconds')
+      and not exists (select 1 from public.steps s where s.device_id = d.id and s.status = 'running')) then
+    if public.x_ring(p_ws) <> 201 then raise exception 'bell_key'; end if;
+  end if;
 end $$;
 
 create function public.visit_work(p_token text) returns jsonb
@@ -1675,6 +1692,7 @@ language plpgsql security definer set search_path = '' as $$
 declare w jsonb;
 begin
   if (public.x_device(p_token)).visit = 0 then raise exception 'bad_token'; end if;
+  update public.bells set tries = 0, err = '', seen_at = now() where device_id = (public.x_device(p_token)).id;
   w := public.w_claim(p_token, '[]');
   if w is null then return jsonb_build_object('todo', false); end if;
   return jsonb_build_object('todo', true, 'step', w->>'step', 'title', w->>'title', 'request',
@@ -1752,11 +1770,109 @@ begin
   return st;
 end $$;
 
+create function public.x_gh(p_key text, p_method text, p_path text, p_body jsonb, out st int, out body jsonb)
+language plpgsql security definer set search_path = '' as $$
+declare c text;
+begin
+  st := 0;
+  begin
+    begin perform extensions.http_set_curlopt('CURLOPT_TIMEOUT_MS', '2500'); exception when others then null; end;
+    select status, content into st, c from extensions.http(row(p_method, 'https://api.github.com/repos/' || p_path,
+      array[extensions.http_header('Authorization', 'Bearer ' || p_key), extensions.http_header('Accept', 'application/vnd.github+json'), extensions.http_header('User-Agent', 'ai-room')],
+      'application/json', p_body::text)::extensions.http_request);
+    body := c::jsonb;
+  exception when others then st := coalesce(st, 0); end;
+end $$;
+
+-- 알림을 남긴다. 부를 때마다 새 열쇠를 만들고, 대화 내용은 적지 않는다
+create function public.x_ring(p_ws uuid) returns int
+language plpgsql security definer set search_path = '' as $$
+declare k public.bells; g record; t text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+begin
+  select * into k from public.bells where workspace_id = p_ws;
+  if k.workspace_id is null then return 0; end if;
+  update public.devices set token_hash = sha256(convert_to(t, 'UTF8')) where id = k.device_id;
+  select * into g from public.x_gh(k.key, 'POST', k.repo || '/issues/' || k.pr || '/comments', jsonb_build_object('body', '단톡방에 새 일이 있다. 열쇠: ' || t));
+  update public.bells set fired_at = now(), tries = tries + 1, err = case when g.st = 201 then '' when g.st in (401, 403, 404, 410, 422) then 'setup' else 'net' end where workspace_id = p_ws;
+  if g.st = 201 then update public.devices set called_at = now() where id = k.device_id; end if;
+  return g.st;
+end $$;
+
+-- PC의 GPT가 없고 GPT가 할 차례면 부른다
+create function public.x_bell(p_ws uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare k record;
+begin
+  select b.*, d.last_seen, d.engines[1] eng into k from public.bells b join public.devices d on d.id = b.device_id where b.workspace_id = p_ws for update of b skip locked;
+  if k.workspace_id is null then return; end if;
+  if exists (select 1 from public.devices v where v.workspace_id = p_ws and v.visit = 0 and k.eng = any(v.engines) and v.last_seen > now() - interval '90 seconds')
+    or not exists (select 1 from public.ais where workspace_id = p_ws and key = k.eng and enabled) then return; end if;
+  update public.steps set status = 'queued', device_id = null where workspace_id = p_ws and status = 'running' and device_id = k.device_id and started_at < now() - interval '30 minutes';
+  if exists (select 1 from public.steps where workspace_id = p_ws and status = 'running' and device_id = k.device_id) then return; end if;
+  if not exists (select 1 from public.steps st join public.jobs j on j.id = st.job_id where st.workspace_id = p_ws and j.status = 'open' and st.status = 'queued' and st.engine = k.eng
+    and st.kind not in ('gather','bid') and st.not_before <= now() and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))) then return; end if;
+  if k.fired_at is not null then
+    -- 방금 다녀갔으면 아직 정리 중일 수 있다. 자리를 맡아 두고 다음 차례에 부른다
+    if k.last_seen > k.fired_at and k.last_seen > now() - interval '20 seconds' then update public.devices set called_at = now() where id = k.device_id; return; end if;
+    -- 부른 뒤 아직 안 왔으면 기다린다. 계속 안 오면 점점 드물게 부르고, 사람이 새로 말하면 다시 부른다
+    if k.last_seen <= k.fired_at and (k.fired_at > now() - interval '10 minutes' or k.fired_at > now() - make_interval(mins => case when k.err = 'setup' then 30 else least(120, 15 * power(2, greatest(0, k.tries - 1))::int) end)
+      and not exists (select 1 from public.messages where workspace_id = p_ws and kind = 'user' and created_at > k.fired_at)) then return; end if;
+  end if;
+  perform public.x_ring(p_ws);
+end $$;
+
+-- 저장소를 확인하고 알림 자리를 만든다. 비공개가 아니면 받지 않는다
+create function public.bell_set(p_ws uuid, p_repo text, p_key text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare g record; b text; h text; n int; i uuid; r text := trim(both '/' from regexp_replace(trim(coalesce(p_repo, '')), '^https?://(www\.)?github\.com/', '')); k text := trim(coalesce(p_key, ''));
+begin
+  perform public.x_need(p_ws, true);
+  if r !~ '^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$' or k !~ '^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$' then raise exception 'bad_bell'; end if;
+  if not exists (select 1 from public.ais where workspace_id = p_ws and key = 'gpt' and enabled) then raise exception 'bell_ai'; end if;
+  select * into g from public.x_gh(k, 'GET', r, null);
+  if g.st <> 200 then raise exception 'bell_key'; end if;
+  if g.body->>'private' is distinct from 'true' then raise exception 'bell_public'; end if;
+  b := g.body->>'default_branch';
+  select * into g from public.x_gh(k, 'GET', r || '/pulls?state=open&per_page=1', null);
+  if g.st <> 200 then raise exception 'bell_perm'; end if;
+  n := (g.body->0->>'number')::int;
+  if n is null then
+    select * into g from public.x_gh(k, 'GET', r || '/git/ref/heads/' || b, null);
+    if g.st <> 200 then
+      select * into g from public.x_gh(k, 'PUT', r || '/contents/README.md', jsonb_build_object('message', 'AI room bell', 'content', encode(convert_to('AI room bell', 'UTF8'), 'base64')));
+      select * into g from public.x_gh(k, 'GET', r || '/git/ref/heads/' || b, null);
+    end if;
+    h := g.body->'object'->>'sha'; if h is null then raise exception 'bell_perm'; end if;
+    perform public.x_gh(k, 'POST', r || '/git/refs', jsonb_build_object('ref', 'refs/heads/ai-room-bell', 'sha', h));
+    perform public.x_gh(k, 'PUT', r || '/contents/bell.md', jsonb_build_object('message', 'bell', 'branch', 'ai-room-bell', 'content', encode(convert_to('AI room bell', 'UTF8'), 'base64')));
+    select * into g from public.x_gh(k, 'POST', r || '/pulls', jsonb_build_object('title', 'AI room bell', 'head', 'ai-room-bell', 'base', b));
+    n := (g.body->>'number')::int; if n is null then raise exception 'bell_perm'; end if;
+  end if;
+  delete from public.devices where id = (select device_id from public.bells where workspace_id = p_ws);
+  insert into public.devices (workspace_id, name, token_hash, engines, visit, last_seen)
+    values (p_ws, 'GPT (PC 없이)', sha256(convert_to(gen_random_uuid()::text, 'UTF8')), '{gpt}', 15, now() - interval '1 day') returning id into i;
+  insert into public.bells (workspace_id, device_id, repo, key, pr) values (p_ws, i, r, k, n);
+  return jsonb_build_object('repo', r, 'pr', n);
+end $$;
+
+-- 연결이 되는지 한번 불러 본다
+create function public.bell_ring(p_ws uuid) returns int
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.x_need(p_ws, true);
+  if (select fired_at from public.bells where workspace_id = p_ws) > now() - interval '20 seconds' then raise exception 'wake_wait'; end if;
+  if exists (select 1 from public.steps s join public.bells b on b.device_id = s.device_id where b.workspace_id = p_ws and s.status = 'running') then return 201; end if;
+  return public.x_ring(p_ws);
+end $$;
+
 -- 1분마다: PC가 꺼져 있고 할 일이 있으면 클로드를 깨운다
 create function public.x_wake() returns void
 language plpgsql security definer set search_path = '' as $$
-declare k public.wakes;
+declare k public.wakes; b uuid;
 begin
+  for b in select workspace_id from public.bells loop
+    begin perform public.x_due(b); perform public.x_bell(b); exception when others then null; end;
+  end loop;
   for k in select * from public.wakes where url <> '' for update skip locked loop
     begin
       -- 켜져 있는 PC나 서버가 있으면 거기서 한다
@@ -1770,7 +1886,8 @@ begin
       continue when k.fired_at > now() - make_interval(mins => case when k.err in ('setup','limit') then 30 else least(60, 3 * power(2, greatest(0, k.tries - 1))::int) end);
       continue when not exists (select 1 from public.ais where workspace_id = k.workspace_id and key = 'claude' and enabled);
       -- 확인했는데 할 일이 없었으면, 새 말이 있거나 15분이 지난 뒤에 다시 본다
-      continue when k.idle_at > now() - interval '15 minutes' and not exists (select 1 from public.messages where workspace_id = k.workspace_id and kind = 'user' and created_at > k.idle_at);
+      continue when k.idle_at > now() - interval '15 minutes' and not exists (select 1 from public.messages where workspace_id = k.workspace_id and kind = 'user' and created_at > k.idle_at)
+        and not exists (select 1 from public.steps where workspace_id = k.workspace_id and finished_at > k.idle_at);
       continue when not exists (select 1 from public.steps st join public.jobs j on j.id = st.job_id where st.workspace_id = k.workspace_id and j.status = 'open' and st.kind <> 'gather'
         and (st.status = 'queued' and st.not_before <= now()
             and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))
@@ -1851,7 +1968,7 @@ end $$;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function public.my_role(uuid), public.create_workspace(text), public.my_workspaces(), public.room_state(uuid, bigint), public.room_rev(uuid), public.room_now(uuid),
   public.send_message(uuid, text, uuid, uuid[]), public.file_new(uuid, text, text, int), public.file_put(uuid, int, text), public.file_get(uuid, uuid, int),
-  public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.db_update(uuid, text, text), public.wake_new(uuid), public.wake_set(uuid, text, text), public.join_job(uuid, uuid), public.job_view(uuid, uuid), public.search_jobs(uuid, text, timestamptz), public.set_job(uuid, text, boolean, boolean), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
+  public.add_schedule(uuid, text, int[], text, text, text), public.set_schedule(uuid, boolean), public.remove_schedule(uuid), public.answer_ask(uuid, boolean), public.set_browser(uuid, boolean), public.set_pcfiles(uuid, boolean), public.db_update(uuid, text, text), public.wake_new(uuid), public.wake_set(uuid, text, text), public.bell_set(uuid, text, text), public.bell_ring(uuid), public.join_job(uuid, uuid), public.job_view(uuid, uuid), public.search_jobs(uuid, text, timestamptz), public.set_job(uuid, text, boolean, boolean), public.cancel_job(uuid), public.save_workspace(uuid, text, text),
   public.save_role(uuid, text, text, text, boolean), public.add_role(uuid, text, text, text),
   public.remove_role(uuid, text), public.set_pick(uuid, text, text), public.save_intake(uuid, text, text),
   public.gather_start(uuid), public.merge_intakes(uuid), public.set_note(bigint, boolean), public.set_ai(uuid, text, boolean), public.make_pair_code(uuid), public.make_visit_code(uuid, text), public.call_app(uuid, text, uuid), public.add_app_ai(uuid, text), public.pc_add_ai(uuid, text), public.remove_device(uuid) to authenticated;

@@ -37,7 +37,7 @@ function findServer() {
 
 // ---------- 서버 ----------
 let sb = null
-const MSG = { bad_wake: '주소나 토큰이 달라요. 주소는 https://api.anthropic.com 으로 시작하고, 토큰은 sk-ant-oat 로 시작해요.', wake_wait: '방금 확인했어요. 10초 뒤에 다시 눌러 주세요.', update_fail: '저절로 업데이트하지 못했어요. 아래 방법으로 해 주세요.', bad_file: '파일을 올리지 못했어요. 한 개에 20MB까지, 한 번에 10개까지 보낼 수 있어요.', file_gone: '보관 기간이 지나 지워진 파일이에요. PC의 업무 폴더에는 남아 있을 수 있어요.', bad_time: '날짜와 시간을 다시 확인해 주세요. 지난 시간은 예약할 수 없어요.',  busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
+const MSG = { bad_bell: '저장소는 아이디/저장소이름, 토큰은 github_pat_ 로 시작해요. 다시 확인해 주세요.', bell_key: 'GitHub가 토큰을 받지 않았어요. 저장소 이름과 토큰을 다시 확인해 주세요.', bell_public: '공개 저장소예요. 비공개(Private) 저장소로 만들어 주세요.', bell_perm: '토큰의 권한이 모자라요. 2번 링크로 다시 만들어 주세요.', bell_ai: '[AI] 탭에서 GPT를 먼저 켜 주세요.', bad_wake: '주소나 토큰이 달라요. 주소는 https://api.anthropic.com 으로 시작하고, 토큰은 sk-ant-oat 로 시작해요.', wake_wait: '방금 확인했어요. 10초 뒤에 다시 눌러 주세요.', update_fail: '저절로 업데이트하지 못했어요. 아래 방법으로 해 주세요.', bad_file: '파일을 올리지 못했어요. 한 개에 20MB까지, 한 번에 10개까지 보낼 수 있어요.', file_gone: '보관 기간이 지나 지워진 파일이에요. PC의 업무 폴더에는 남아 있을 수 있어요.', bad_time: '날짜와 시간을 다시 확인해 주세요. 지난 시간은 예약할 수 없어요.',  busy: '일하는 중이라 지금은 합칠 수 없어요. 끝난 뒤에 눌러 주세요.',  pc_off: '켜져 있는 PC가 없어요. 회사 PC의 연결 프로그램을 켜고 다시 눌러 주세요.',  closed: '이 저장소에는 주인만 방을 만들 수 있어요.', no_pc: 'PC 연결 프로그램을 먼저 켜 주세요. 이미 정리하는 중이면 끝날 때까지 기다려 주세요.', no_permission: '이 작업을 할 권한이 없어요.', bad_name: '이름은 띄어쓰기와 @ 없이 12자까지 쓸 수 있어요.', already: '지금 합치고 있어요. 조금만 기다려 주세요.', name_taken: '이미 쓰고 있는 이름이에요.', bad_length: '내용이 비어 있거나 너무 길어요.', too_many: '진행 중인 업무가 너무 많아요. 끝난 뒤 다시 보내 주세요.',
   invalid_credentials: '이메일이나 비밀번호가 맞지 않아요.', user_already_exists: '이미 가입한 이메일이에요. 로그인해 주세요.', email_not_confirmed: '메일로 받은 확인 링크를 먼저 눌러 주세요.', weak_password: '비밀번호를 8자 이상으로 정해 주세요.' }
 const say = e => MSG[e?.code] || Object.entries(MSG).find(([k]) => (e?.message || '').includes(k))?.[1] || '연결이 불안정해요. 잠시 뒤 다시 시도해 주세요.'
 const api = isDemo ? window.AIROOM_MOCK : {
@@ -558,7 +558,7 @@ function usageList() {
     return `<div>${face(a.key)}<b>${esc(a.name)}</b><div>${q.length ? q.map(w => `<p>${gauge(w)}<small>${w.reset && w.reset * 1000 > Date.now() ? when(w.reset) + '에 다시 채워져요' : ''}</small></p>`).join('') + `<small>${new Date(a.usage_at).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })} 확인</small>` : `<small>${no}</small>`}</div></div>` }).join('')}</div>` : ''
 }
 // 앱 화면은 저절로 새로워지지만 저장소와 PC 프로그램은 각자 것이라 직접 업데이트한다
-const PC_V = 13, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14], ['015_call', s => s.v >= 15]]
+const PC_V = 13, DB = [['004_ask', s => 'v' in s || s.jobs.length > 0 && s.jobs.every(j => 'at' in j)], ['005_more', s => 'schedules' in s], ['006_browser', s => 'browser' in s], ['007_folders', s => 'pcfiles' in s], ['008_search', s => 'recent' in s], ['009_cloud', s => s.v >= 9], ['010_wake', s => s.v >= 10], ['011_wakekey', s => s.v >= 11], ['012_late', s => s.v >= 12], ['013_team', s => s.v >= 13], ['014_now', s => s.v >= 14], ['015_call', s => s.v >= 15], ['016_bell', s => s.v >= 16]]
 const oldDb = () => { const i = DB.findIndex(x => !x[1](S)); return i < 0 ? [] : DB.slice(i).map(x => x[0]) }
 // 9번부터는 저장소도 버튼으로 업데이트한다. 저장소가 정해진 주소에서 다음 버전을 직접 받는다
 const hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('')
@@ -662,12 +662,13 @@ const did = x => x.replace(/(찾|읽)는 중(?=:|$)/, (_, a) => a === '찾' ? '�
 const secsText = n => n < 60 ? n + '초' : Math.floor(n / 60) + '분 ' + n % 60 + '초'
 const DOING = { plan: '누가 할지 정하는 중', bid: '누가 맡을지 생각하는 중', review: '확인하는 중', report: '결론을 정리하는 중', gather: '기록을 읽는 중', merge: '업무 정보를 합치는 중' }
 // 앱으로 쓰는 AI(뮤즈)는 앱이 스스로 깨어나지 않는다. 부르는 말을 복사하고 그 앱을 열어 준다
-const APPS = { muse: 'https://muse.ai/' }, callText = '단톡방 확인해 줘. 저장해 둔 방법으로 지금 바로 할 일을 받아서 하고 결과를 올려 줘. 할 일이 더 없다고 나올 때까지 이어서 확인해 줘.'
+const APPS = { muse: 'https://muse.ai/', gpt: 'https://chatgpt.com/' }, callText = '단톡방 확인해 줘. 저장해 둔 방법으로 지금 바로 할 일을 받아서 하고 결과를 올려 줘. 할 일이 더 없다고 나올 때까지 이어서 확인해 줘.'
 const appAI = () => S.v >= 15 && !isDemo ? S.ais.filter(a => a.enabled && S.devices.some(d => d.visit && d.engines.includes(a.key)) && !S.devices.some(d => !d.visit && d.online && d.engines.includes(a.key))) : []
 const callBtn = a => `<button type="button" class="call" data-call="${esc(a.key)}" style="--c:${ink(a.key)}">${esc(a.name)} 부르기</button>`
 let calling = null
 function callUp(k) {
   const nm = E[k], url = APPS[k], j = vj && vj !== 'new' ? vj : null
+  if (S.devices.some(d => d.bell && d.engines.includes(k))) return api.rpc('call_app', { p_ws: ws, p_engine: k, p_job: j }).then(() => { toast(`${nm}를 불렀어요. 1~3분 안에 와요`); load() }, e => toast(say(e)))
   // 복사와 새 창은 누른 순간에만 된다. 먼저 하고 나서 단톡방에 알린다
   const cp = navigator.clipboard?.writeText(callText).then(() => true, () => false) || Promise.resolve(false); if (url) window.open(url, '_blank', 'noopener')
   $('dialog')?.remove(); const d = document.createElement('dialog'); d.className = 'callup'; calling = { k, at: Date.now(), d }
@@ -699,7 +700,7 @@ function nowUI() {
     const f = q[0]
     if (!run.length && f) {
       const late = new Date(f.not_before) > new Date(), busy = S.jobs.some(k => k.id !== j.id && k.steps.some(s => s.status === 'running')), v = S.devices.find(d => d.visit && d.engines.includes(f.engine)) && !pcs.some(d => d.online && d.engines.includes(f.engine))
-      const m = late ? `사용 한도가 차서 ${new Date(f.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 이어서 해요` : v ? `${E[f.engine]}가 오는 중이에요. 10분 안에 안 오면 먼저 진행해요` : !pcs.some(d => d.online) ? 'PC가 꺼져 있어서 기다리고 있어요' : busy ? '다른 업무를 하고 있어요. 끝나면 바로 시작해요' : `${who(f.speaker)} 시작하는 중`
+      const m = late ? `사용 한도가 차서 ${new Date(f.not_before).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 이어서 해요` : v ? `${E[f.engine]}가 오는 중이에요. 보통 1~3분 걸리고, 10분 안에 안 오면 먼저 진행해요` : !pcs.some(d => d.online) ? 'PC가 꺼져 있어서 기다리고 있어요' : busy ? '다른 업무를 하고 있어요. 끝나면 바로 시작해요' : `${who(f.speaker)} 시작하는 중`
       h += `<p class="note wait">${late || v ? '' : '<em aria-hidden="true"><u></u><u></u><u></u></em>'}<span>${esc(m)}</span></p>`
     } else if (vj && q.length) h += `<p class="note next-up">다음 차례: ${[...new Set(q.map(s => who(s.speaker)))].slice(0, 4).map(esc).join(', ')}</p>`
   }
@@ -745,7 +746,7 @@ function draw() {
   put('.nav [data-tab=jobs]', '업무' + (open ? `<span class="count">${open}</span>` : ''))
   const use = e => { const q = quota(S.ais.find(a => a.key === e)); return q.length ? `<span class="left" title="남은 사용량">${q.map(gauge).join('')}</span>` : '' }
   if (put('.crew', `<div>${act.map(e => {
-    const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit) ? by[0].visit : 0
+    const run = runs.find(s => s.ran_on === e), w = !!run, by = S.devices.filter(d => d.online && d.engines.includes(e)), up = by.length > 0, v = up && by.every(d => d.visit && !d.bell) ? by[0].visit : 0
     const m = w ? 'work' : up ? '' : 'off', t = w ? (run.speaker === E[e] ? KIND[run.kind] : run.speaker) + ' 중' : v ? '부르면 와요' : up ? '대기 중' : '자리 비움'
     return `<button class="mate ${m}" data-at="${esc(E[e])}" aria-label="${esc(E[e])} 부르기, ${esc(t)}" style="--c:${ink(e)}">${w ? '<em aria-hidden="true"><u></u><u></u><u></u></em>' : ''}${doll(e, m)}<b>${esc(E[e])}</b><small><i></i>${esc(t)}</small>${use(e)}</button>` }).join('')}</div>`)) seats()
   put('.chips', appAI().map(callBtn).join('') + (isDemo ? '' : '<button type="button" data-at="모두">@모두</button>') + S.roles.filter(r => r.enabled).map(r => `<button type="button" data-at="${esc(r.name)}">@${esc(r.name)}</button>`).join(''))
@@ -787,7 +788,7 @@ function jobs() {
     return `<li class="${s.status} ${s.verdict === 'return' ? 'back' : ''}">${body ? `<details data-s="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary>` : '<div>'}<b>${esc(who(s.speaker))}</b> <span>${s.speaker === E[eng] || !eng ? '' : esc(E[eng] || eng) + swap + ', '}${s.verdict ? '' : (['의견', '조사', '토의'].includes(s.topic) ? s.topic : KIND[s.kind]) + ' '}${st}${s.model ? ', ' + esc(pretty(s.model)) : ''}</span>${body ? ` <span class="open-it">내용</span></summary>${body}</details>` : '</div>'}</li>`
   }
   const wait = S.jobs.some(j => j.status === 'open') && !S.devices.some(d => d.online && !d.visit)
-  if (!put('.jobs', `<div class="wrap"><h2>${solo ? '진행 과정' : '업무'}</h2>${solo ? '' : `${S.recent ? '<button type="button" class="btn soft finder" data-find1>업무 검색</button>' : ''}${plansUI()}`}${wait ? '<p class="empty">PC가 꺼져 있어서 기다리고 있어요. PC를 켜면 순서대로 해요. PC 없이도 일하게 하려면 [설정]의 [PC가 꺼져 있어도 쓰기]를 켜세요. 무료예요.</p>' : ''}${list.length ? list.map(j => `<article class="job" id="j${j.id}"><header><h3>${S.recent && !solo ? `<button type="button" data-open="${j.id}">${esc(j.title)}</button>` : esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
+  if (!put('.jobs', `<div class="wrap"><h2>${solo ? '진행 과정' : '업무'}</h2>${solo ? '' : `${S.recent ? '<button type="button" class="btn soft finder" data-find1>업무 검색</button>' : ''}${plansUI()}`}${wait ? '<p class="empty">PC가 꺼져 있어서 기다리고 있어요. PC를 켜면 순서대로 해요. PC 없이도 일하게 하려면 [설정]의 [PC가 꺼져 있어도 클로드 쓰기]를 켜세요. 무료예요.</p>' : ''}${list.length ? list.map(j => `<article class="job" id="j${j.id}"><header><h3>${S.recent && !solo ? `<button type="button" data-open="${j.id}">${esc(j.title)}</button>` : esc(j.title)}</h3><span class="st ${j.status}">${{ open: j.steps.some(s => s.status === 'running') ? '진행 중' : '대기', done: '완료', failed: '멈춤', cancelled: '취소' }[j.status]}</span></header>
   <ol class="flow">${j.steps.map(line).join('')}${j.pending ? `<li class="said"><p>${esc(j.pending)}</p><span>하던 일이 끝나면 이어서 해요</span></li>` : ''}</ol><footer><span>${new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>${j.status === 'open' ? `<button class="btn stop" data-stop="${j.id}">멈추기</button>` : real(j) && !solo ? `<div class="row"><button class="btn soft" data-cont="${j.id}">이어서 말하기</button>${prevJob(j) ? `<button class="btn soft" data-join="${j.id}">앞 업무에 합치기</button>` : ''}</div>` : ''}</footer></article>`).join('') : '<p class="empty">단톡방에 할 일을 적으면 팀장이 담당을 나누고, 진행 과정이 여기에 보여요.</p>'}</div>`)) return
   $('.jobs').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openJob(b.dataset.open)); const f1 = $('.jobs [data-find1]'); if (f1) f1.onclick = find
   wireFiles($('.jobs')); const pb = $('.jobs [data-plan]'); if (pb) pb.onclick = () => plan()
@@ -918,12 +919,47 @@ const cloudUI = ad => {
   const w = S.wake, host = cfg.url.replace(/^https?:\/\//, ''), done = w?.set && w.seen && !w.err
   if (done && !cloudOpen) return S.wake.timer ? '' : '<p class="hint">이 저장소에서는 1분마다 확인하는 기능을 켤 수 없어서, PC가 꺼졌을 때 저절로 깨우지 못해요. Supabase의 [Database], [Extensions]에서 pg_cron을 켜 주세요.</p>'
   const st = (w?.set ? w.err === 'setup' ? '클로드가 열쇠를 받지 않았어요. 주소와 토큰을 새로 복사해 다시 넣어 주세요.' : w.err === 'limit' ? '클로드가 지금은 더 못 깨어나요. 30분 뒤에 저절로 다시 해요.' : w.err === 'net' ? '클로드 쪽에 닿지 않았어요. 다시 [연결 확인]을 눌러 주세요.' : w.seen ? '' : Date.now() - new Date(w.fired) > 300000 ? '클로드를 깨웠는데 단톡방에 오지 못했어요. 3번의 인터넷 허용에 주소를 넣었는지 봐 주세요.' : '클로드를 깨웠어요. 단톡방에 도착하면 여기에 연결됨으로 떠요. 몇 분 걸릴 수 있어요.' : '')
-  return `<details class="add" data-cl ${cloudOpen ? 'open' : ''}><summary>PC가 꺼져 있어도 쓰기 (무료)</summary><p class="hint" style="margin-top:8px">내 클로드 구독 안에서, PC가 꺼져 있을 때 클로드가 클로드 회사 컴퓨터에서 대신 일해요. 추가 요금은 없고 구독 사용량을 같이 써요. PC 폴더와 크롬은 못 써요. <a href="guide.html#server" target="_blank" rel="noopener">가이드북에서 보기</a></p>
+  return `<details class="add" data-cl ${cloudOpen ? 'open' : ''}><summary>PC가 꺼져 있어도 클로드 쓰기 (무료)</summary><p class="hint" style="margin-top:8px">내 클로드 구독 안에서, PC가 꺼져 있을 때 클로드가 클로드 회사 컴퓨터에서 대신 일해요. 추가 요금은 없고 구독 사용량을 같이 써요. PC 폴더와 크롬은 못 써요. <a href="guide.html#server" target="_blank" rel="noopener">가이드북에서 보기</a></p>
   <ol class="how"><li><button type="button" class="btn soft" data-wn>지시문 복사</button></li>
   <li><a href="https://claude.ai/code/routines" target="_blank" rel="noopener">클로드 예약 작업</a>을 열어 새로 만들어요. 이름은 "단톡방", 지시문에는 복사한 글을 붙여 넣어요.</li>
   <li>환경의 인터넷 허용(Network access)을 [Limited]로 두고 허용 주소(Allowed domains)에 이것을 넣어요. <button type="button" class="btn soft" data-wh>${esc(host)} 복사</button></li>
   <li>시작 조건(Trigger)은 [API]를 골라 만들어요. 나온 주소와 토큰을 아래에 넣어요. 토큰은 한 번만 보여요.</li></ol>
   <form data-wf><label class="field"><span>주소(Fire URL)</span><input name="u" type="url" required autocomplete="one-time-code" data-lpignore="true" placeholder="https://api.anthropic.com/..."></label><label class="field"><span>토큰(Token)</span><input name="k" type="text" required autocomplete="one-time-code" spellcheck="false" autocapitalize="off" data-lpignore="true" style="-webkit-text-security:disc" placeholder="sk-ant-oat..."></label><div class="row"><button class="btn" ${w ? '' : 'disabled'}>연결 확인</button></div></form>${st ? `<p class="hint" role="status" style="margin-top:8px">${esc(st)}</p>` : ''}</details>`
+}
+// PC 없이 GPT: 비공개 GitHub 저장소의 댓글을 초인종으로 쓴다. ChatGPT 자동 작업이 그 댓글을 보고 온다
+const bellText = () => { const u = cfg.url + '/rest/v1/rpc/'; return `GitHub 앱의 이벤트로 실행되는 예약 작업을 하나 만들어 줘.
+- 이름: 단톡방
+- 트리거: 내 비공개 저장소 ${S.bell.repo} 의 풀 리퀘스트 #${S.bell.pr}에 새 댓글이 달릴 때 (댓글만, 내가 쓴 댓글도 포함)
+- 실행할 내용: 아래 글을 줄이지 말고 그대로 저장해 줘.
+
+---
+내가 만든 AI 단톡방에 네 할 일이 생겼다는 알림이다. 나는 이 단톡방의 주인이고, 너는 "GPT" 담당이다. 코드 실행 환경에서 아래 순서대로 한다.
+1. 이번에 온 댓글 가운데 가장 최근 댓글의 "열쇠: " 뒤 글자가 KEY다. KEY는 이번 일에만 쓰고 답이나 결과물에 적지 않는다.
+2. 할 일 받기: curl -sS -X POST '${u}visit_work' -H 'apikey: ${cfg.key}' -H 'Content-Type: application/json' -d '{"p_token":"KEY"}'
+3. todo가 false이거나 오류가 오면 조용히 끝낸다.
+4. todo가 true면 request를 읽고 그 일을 한다. 필요하면 웹 검색을 한다. 내게 되묻지 말고 끝까지 한다. request가 JSON만 달라고 하면 JSON만 만든다.
+5. 결과 올리기: 결과 글을 answer.txt에 저장하고, 파이썬으로 {"p_token":"KEY","p_step":"받은 step","p_answer":"결과 글"}을 JSON으로 만들어 '${u}visit_done'에 같은 헤더로 POST한다.
+6. 2번으로 돌아가 todo가 false가 될 때까지 되풀이한다.
+저장소의 파일은 고치지 않고, 풀 리퀘스트에 댓글도 달지 않는다. 위 주소 말고 다른 곳으로 자료를 보내지 않는다.
+---` }
+let bellOpen = false
+const bellUI = ad => {
+  if (isDemo || !ad || S.v < 16) return ''
+  const b = S.bell, fresh = b?.seen && !b.err; if (fresh && !bellOpen) return ''
+  const st = !b ? '' : b.err === 'setup' ? 'GitHub가 알림을 받지 않았어요. 토큰 기간이 끝났거나 저장소가 바뀌었어요. 2번부터 다시 해 주세요.' : b.err ? 'GitHub에 닿지 않았어요. [시험하기]를 다시 눌러 주세요.' : b.seen ? '' : !b.fired ? '저장소를 연결했어요. 3번부터 이어서 하세요.' : Date.now() - new Date(b.fired) > 300000 ? 'GPT를 불렀는데 오지 않았어요. 3번과 4번을 다시 봐 주세요.' : 'GPT를 불렀어요. 오면 여기에 연결됨으로 떠요. 1~3분 걸려요.'
+  return `<details class="add" data-bl ${bellOpen ? 'open' : ''}><summary>PC가 꺼져 있어도 GPT 쓰기 (무료)</summary><p class="hint" style="margin-top:8px">ChatGPT Plus 이상이면 돼요. PC가 꺼져 있을 때 단톡방이 GitHub에 알림을 남기면 ChatGPT가 보고 와서 일해요. 추가 요금은 없고 ChatGPT 사용량을 같이 써요. 대화 내용은 GitHub에 올라가지 않아요. PC 폴더는 못 써요. <a href="guide.html#gptcloud" target="_blank" rel="noopener">가이드북에서 보기</a></p>
+  <ol class="how"><li><a href="https://github.com/new?name=ai-room-bell&visibility=private" target="_blank" rel="noopener">GitHub에 알림용 저장소</a>를 만들어요. 꼭 비공개(Private)로 두세요.</li>
+  <li><a href="https://github.com/settings/personal-access-tokens/new?name=ai-room-bell&description=AI+room&expires_in=366&contents=write&pull_requests=write" target="_blank" rel="noopener">토큰</a>을 만들어요. Repository access에서 [Only select repositories]를 고르고 ai-room-bell만 선택하세요. 나온 토큰을 아래에 넣어요.
+  <form data-bf><label class="field"><span>저장소</span><input name="u" type="text" required autocomplete="one-time-code" spellcheck="false" autocapitalize="off" data-lpignore="true" placeholder="내아이디/ai-room-bell" value="${esc(b?.repo || '')}"></label><label class="field"><span>토큰(Token)</span><input name="k" type="text" required autocomplete="one-time-code" spellcheck="false" autocapitalize="off" data-lpignore="true" style="-webkit-text-security:disc" placeholder="github_pat_..."></label><div class="row"><button class="btn">저장소 연결</button></div></form></li>
+  <li>ChatGPT <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">플러그인</a>에서 GitHub를 연결하고 ai-room-bell만 허용해요. <a href="https://chatgpt.com/#settings/DataControls" target="_blank" rel="noopener">데이터 관리</a>에서 [Work 네트워크 액세스]도 켜요.</li>
+  <li>글을 복사해 ChatGPT 새 채팅에 붙여 넣고 보내요. "단톡방" 작업을 만들었다고 답하면 돼요. <button type="button" class="btn soft" data-bc ${b ? '' : 'disabled'}>글 복사</button></li>
+  <li><button type="button" class="btn" data-bt ${b ? '' : 'disabled'}>시험하기</button></li></ol>${st ? `<p class="hint" role="status" style="margin-top:8px">${esc(st)}</p>` : ''}</details>`
+}
+async function bellWait(t0, n = 0) {
+  if (n > 72 || !S.bell || tab !== 'team') return
+  if (S.bell.seen && new Date(S.bell.seen) > t0) { bellOpen = false; team(); return toast('연결됐어요. 이제 PC가 꺼져 있어도 GPT가 일해요') }
+  if (S.bell.err) return team()
+  await new Promise(r => setTimeout(r, 5000)); rev = null; await load(); bellWait(t0, n + 1)
 }
 let cloudOpen = false
 // 연결을 확인하는 동안에는 5초마다 도착했는지 본다. 다른 칸에 적는 중이면 화면을 바꾸지 않는다
@@ -948,10 +984,10 @@ function team() {
   const ad = S.me === 'admin', dis = ad ? '' : 'disabled'
   $('.team').innerHTML = `<div class="wrap">${updUI()}<div class="stabs" role="tablist" aria-label="설정 종류">${TABS.filter(t => t[0] !== 'perm' || !isDemo).map(([k, n]) => `<button type="button" role="tab" data-st="${k}">${n}${k === 'know' && newNotes ? `<span class="count">${newNotes}</span>` : ''}</button>`).join('')}</div>
   ${sec('link', `<h2>연결</h2>
-  ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.visit ? (d.online ? d.visit + '분마다 들러요' : '부르면 와요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.wake ? (d.online ? '연결됨, PC가 꺼져 있을 때 GPT 몫까지 대신 일해요' : '연결을 끝내지 않았어요') : d.cloud ? (d.online ? '켜짐, PC가 꺼져 있을 때 대신 일해요' : '꺼짐') : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
+  ${S.devices.map(d => `<div class="dev"><div><b>${esc(d.name)}</b><span>${d.bell ? (d.online ? '연결됨, PC가 꺼져 있을 때 저절로 와서 일해요' : '연결을 끝내지 않았어요') : d.visit ? (d.online ? d.visit + '분마다 들러요' : '부르면 와요') + ', 마지막 ' + new Date(d.last_seen).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : d.wake ? (d.online ? (S.bell?.seen ? '연결됨, PC가 꺼져 있을 때 일해요' : '연결됨, PC가 꺼져 있을 때 GPT 몫까지 대신 일해요') : '연결을 끝내지 않았어요') : d.cloud ? (d.online ? '켜짐, PC가 꺼져 있을 때 대신 일해요' : '꺼짐') : d.online ? '켜짐' : '꺼짐'}${d.visit ? '' : d.engines.length ? ', ' + d.engines.map(e => esc(E[e] || e)).join(', ') + ' 사용 가능' : ', 연결된 AI 없음'}</span></div>${ad ? `<button class="btn stop" data-rm="${d.id}">연결 해제</button>` : ''}</div>`).join('') || '<p class="empty">AI가 일하려면 PC를 연결해야 해요. PC에서 연결 프로그램을 켜고 아래 코드를 입력하세요.</p>'}
   ${code ? `<div class="code"><strong>${esc(code.slice(0, 5) + ' ' + code.slice(5))}</strong><span class="hint">10분 동안 한 번만 쓸 수 있어요</span><button class="btn soft" data-cc>PC에 붙여 넣을 연결 글 복사</button></div>` : ''}
   ${ad ? `<div class="row"><button class="btn ${S.devices.length ? 'soft' : ''}" data-code>${code ? '새 코드 만들기' : '연결 코드만 만들기'}</button>${isDemo ? '' : `<button class="btn ${S.devices.some(d => !d.visit) || MAC ? 'soft' : ''}" data-pc>윈도우에 설치</button><button class="btn ${S.devices.some(d => !d.visit) || !MAC ? 'soft' : ''}" data-mac>맥에 설치</button>`}</div>${isDemo ? '' : `<p class="hint" style="margin-top:8px">${S.devices.some(d => !d.visit) ? '집 PC처럼 다른 컴퓨터를 더 연결할 때만 필요해요. ' : ''}일할 PC에서 받은 파일의 압축을 풀고 <b>시작하기</b>를 두 번 누르면 연결돼요. 막히면 <a href="guide.html#pc" target="_blank" rel="noopener">가이드북</a>을 보세요. 받은 뒤 10분 안에 열고, 내 연결 정보가 들어 있으니 다른 사람에게 보내지 마세요.</p>`}` : ''}
-  ${cloudUI(ad)}`)}
+  ${cloudUI(ad)}${bellUI(ad)}`)}
   ${sec('ai', `<h2>AI</h2><p class="hint" style="margin-top:6px">체크를 끄면 그 AI는 쉬고, 다른 AI가 대신 일해요.</p>
   <div class="ais">${S.ais.map(a => `<label class="ai ${a.enabled ? '' : 'off'}">${face(a.key, a.enabled ? '' : 'off')}<b>${esc(a.name)}</b><span>${S.devices.some(d => d.engines.includes(a.key)) ? '연결됨' : '연결 안 됨'}</span><input type="checkbox" data-ai="${esc(a.key)}" ${a.enabled ? 'checked' : ''} ${dis} aria-label="${esc(a.name)} 쓰기"></label>`).join('')}</div>
   ${isDemo ? '' : usageList()}
@@ -992,6 +1028,11 @@ function team() {
 const wn = $('[data-wn]', T); if (wn) wn.onclick = act(async () => {
     if (!S.wake) await api.rpc('wake_new', { p_ws: ws }); cloudOpen = true; await copy(wakeText(), '지시문을 복사했어요. 클로드 예약 작업에 붙여 넣으세요'); rev = null; await load(); if (tab === 'team') team() })
   const wh = $('[data-wh]', T); if (wh) wh.onclick = act(() => copy(cfg.url.replace(/^https?:\/\//, ''), '주소를 복사했어요'))
+  const bl = $('[data-bl]', T); if (bl) bl.ontoggle = () => bellOpen = bl.open
+  const bc = $('[data-bc]', T); if (bc) bc.onclick = act(() => copy(bellText(), '복사했어요. ChatGPT 새 채팅에 붙여 넣으세요'))
+  const bt = $('[data-bt]', T); if (bt) bt.onclick = act(async () => { const t0 = new Date(S.bell.seen || 0); bellOpen = true; const c = await api.rpc('bell_ring', { p_ws: ws }); rev = null; await load(); team(); if (c === 201) bellWait(t0) })
+  const bf = $('[data-bf]', T); if (bf) bf.onsubmit = async e => { e.preventDefault(); const b = $('.btn', bf); b.disabled = true
+    try { await api.rpc('bell_set', { p_ws: ws, p_repo: bf.u.value, p_key: bf.k.value }); bellOpen = true; rev = null; await load(); team(); toast('저장소를 연결했어요') } catch (x) { toast(say(x)); b.disabled = false } }
   const wf = $('[data-wf]', T); if (wf) wf.onsubmit = async e => { e.preventDefault(); const b = $('.btn', wf); b.disabled = true
     try { await api.rpc('wake_set', { p_ws: ws, p_url: wf.u.value, p_key: wf.k.value }); cloudOpen = true; rev = null; await load(); team(); wakeWait() } catch (x) { toast(say(x)); b.disabled = false } }
   const ua = $('[data-uall]', T); if (ua) ua.onclick = act(async b => {
