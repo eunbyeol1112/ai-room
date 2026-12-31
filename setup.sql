@@ -378,7 +378,7 @@ revoke all on public.bells from anon, authenticated;
 -- 저장소 버전. 업데이트 파일마다 하나씩 올린다
 create function public.x_ver() returns int
 language sql stable set search_path = '' as $$
-  select 16;
+  select 17;
 $$;
 
 -- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
@@ -479,6 +479,39 @@ begin
   return n + 1;
 end $$;
 
+-- 여럿이 답한 대화에 이어서 말하면 다 같이 이어 간다. 앞사람 말을 읽고 차례로 답한다
+create function public.x_go_on(p_job uuid, p_ws uuid, p_after int, p_text text) returns int
+language plpgsql security definer set search_path = '' as $$
+declare a record; n int := 0; m text := lower(p_text);
+begin
+  -- 예약은 팀장이 받는다
+  if m ~ '(예약|매일|매주|매달|날마다|평일마다|[0-9]시에|[0-9]분 ?뒤)' then return 0; end if;
+  if (select count(distinct engine) from public.steps where job_id = p_job and role_key is null and topic in ('의견','조사','토의','이어서')) < 2 then return 0; end if;
+  for a in select q.* from (select i.key, i.name, i.sort,
+        exists (select 1 from public.devices v where v.workspace_id = p_ws and v.visit > 0 and i.key = any(v.engines)) app,
+        exists (select 1 from public.devices v where v.workspace_id = p_ws and v.visit = 0 and i.key = any(v.engines) and v.last_seen > now() - interval '3 minutes') pc,
+        exists (select 1 from public.devices v where v.workspace_id = p_ws and v.visit > 0 and i.key = any(v.engines) and (v.last_seen > now() - interval '10 minutes' or v.called_at > now() - interval '10 minutes'
+          or exists (select 1 from public.bells b where b.device_id = v.id and b.err = '' and b.seen_at is not null))) here
+      from public.ais i where i.workspace_id = p_ws and i.enabled order by i.sort limit 12) q
+      -- 불러야 오는 앱 AI가 지금 없으면 기다리지 않는다. [부르기]로 언제든 끼어들 수 있다
+      where q.pc or q.here or not q.app order by (q.app and not q.pc), q.sort loop
+    n := n + 1;
+    insert into public.steps (job_id, workspace_id, seq, kind, topic, speaker, engine, instruction) values (p_job, p_ws, p_after + n, 'work', '이어서', a.name, a.key,
+      '여러 AI와 사람이 함께 있는 단톡방에서 대화가 이어지고 있다. 지금까지 나온 말을 모두 훑어보고, 맨 마지막에 사람이 한 말에 네 이름으로 답한다.
+- 일을 시킨 말이면 네가 잘하는 부분을 지금 직접 해서 완성본을 낸다. 앞 AI가 이번에 이미 해 놓았으면 같은 일을 다시 하지 말고, 확인해서 틀린 곳을 고치거나 빠진 것을 더한다.
+- 네가 못 하거나 다른 AI가 더 잘하는 일이면 "@이름 무엇을 해 줘"로 넘긴다. 너에게 넘어온 부탁이 있으면 지금 한다.
+- 질문이나 잡담이면 짧게 답한다. 앞 AI와 생각이 다르면 이름을 부르며 왜 다른지 말한다.
+- 특정 AI에게 한 말이 분명하고 네가 아니면 한 줄만 보탠다. 더할 것이 없을 때도 한 줄로 끝낸다.
+- 앞에서 나온 말은 되풀이하지 않는다. 팀을 대표하지 말고, 완성본이 아니면 500자 이내로 쓴다.
+사람의 말: ' || left(p_text, 5000));
+  end loop;
+  if n < 2 then delete from public.steps where job_id = p_job and seq > p_after; return 0; end if;
+  if m ~ '(결론|방안|방법|해결|전략|계획|보고서)' then
+    n := n + 1; perform public.x_add_step(p_job, p_ws, p_after + n, 'report', 'leader', '팀 결론');
+  end if;
+  return n;
+end $$;
+
 create function public.x_start(p_job uuid, p_text text, p_more boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare w uuid; r public.roles; a public.ais; n int := 0; b0 int; m text := lower(p_text);
@@ -491,6 +524,7 @@ begin
   elsif position('@' in m) = 0 and m ~ '(너네|너희|니네|니들|서로|얘들아|다들|다 ?같이|ai ?들|ai ?끼리)[^\n]{0,30}(얘기|이야기|대화|소통|논의|토론|토의|상의|의논|합의|결론|해결|찾아|맞춰)' then
     n := public.x_team(p_job, w, b0, p_text);
   end if;
+  if n = 0 and p_more and position('@' in m) = 0 then n := public.x_go_on(p_job, w, b0, p_text); end if;
   if n = 0 then
   -- 역할이나 AI 이름을 멘션하면 그 담당이 바로 답한다
   -- 긴 이름부터 찾고, 찾은 부분은 지워서 이름이 겹쳐도 한 번만 부른다
@@ -993,7 +1027,7 @@ begin
         from public.steps st join public.jobs jb on jb.id = st.job_id
         where st.workspace_id = d.workspace_id and st.status = 'queued' and jb.status = 'open' and st.engine <> all(have) and st.role_key is null
           -- 앱 AI를 콕 집어 부른 일도 대신하지 않고 남겨 둔다. 급하다고 한 일만 다른 AI가 한다
-          and (st.topic in ('의견','조사','토의') or st.kind = 'work' and exists (select 1 from public.ais a where a.workspace_id = st.workspace_id and a.key = st.engine and a.name = st.speaker)
+          and (st.topic in ('의견','조사','토의','이어서') or st.kind = 'work' and exists (select 1 from public.ais a where a.workspace_id = st.workspace_id and a.key = st.engine and a.name = st.speaker)
             and exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines))
             and coalesce((select e.say from public.steps e where e.job_id = jb.id and e.say <> '' order by e.seq desc limit 1), jb.request) !~ '(급하|급해|급한|급히|당장|지금 바로)')
           and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq < st.seq and e.status in ('queued','running'))
@@ -1014,7 +1048,7 @@ begin
   if d.visit > 0 and not exists (select 1 from public.steps q join public.jobs jb on jb.id = q.job_id where q.workspace_id = d.workspace_id and jb.status = 'open' and q.engine = any(have) and q.status in ('queued','running')) then
     select st.id, st.job_id into op from public.steps st join public.jobs jb on jb.id = st.job_id
       where st.workspace_id = d.workspace_id and st.role_key is null and st.kind = 'work' and st.status = 'skipped' and st.tries = 0 and st.engine = any(have)
-        and (coalesce(st.topic, '') not in ('조사','토의') or st.topic = '조사' and jb.status = 'open' and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq > st.seq and (e.say <> '' or e.kind = 'report' and e.status <> 'queued')))
+        and (coalesce(st.topic, '') not in ('조사','토의','이어서') or st.topic = '조사' and jb.status = 'open' and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq > st.seq and (e.say <> '' or e.kind = 'report' and e.status <> 'queued')))
         and jb.status in ('open','done') and (st.finished_at > now() - interval '12 hours' or jb.id = cj)
         and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and e.topic is not distinct from st.topic and coalesce(st.topic, '') <> '조사')
       order by (jb.id is not distinct from cj) desc, st.finished_at desc limit 1;
@@ -1025,7 +1059,7 @@ begin
       -- 함께 푼 일이 끝난 뒤에 왔으면 빠진 것을 보태고, 팀장이 결론에 반영한다
       select st.id, st.job_id, st.speaker, st.engine into op from public.steps st join public.jobs jb on jb.id = st.job_id
         where st.workspace_id = d.workspace_id and st.topic = '조사' and st.status = 'skipped' and st.tries = 0 and st.engine = any(have) and jb.status = 'done' and (st.finished_at > now() - interval '12 hours' or jb.id = cj)
-          and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and (e.status = 'done' or e.topic = '의견'))
+          and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.engine = st.engine and e.seq > st.seq and (e.status = 'done' or e.topic in ('의견','이어서')))
           and not exists (select 1 from public.steps e where e.job_id = st.job_id and e.seq > st.seq and e.say <> '')
         order by (jb.id is not distinct from cj) desc, st.finished_at desc limit 1;
       -- 처음에 부르지 않았던 업무라도, 그 업무에서 불렀으면 결과를 읽고 의견을 보탠다
@@ -1052,7 +1086,7 @@ begin
     and st.engine <> '' and (st.kind <> 'gather' or st.engine = any(have) and not (cl and exists (select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit = 0 and not v.cloud)))  -- 기록 정리는 본인만, 다른 업무가 없을 때 한다
       and case when d.visit > 0 then st.engine = any(have) and st.kind not in ('bid','gather')
         -- 들르는 AI가 맡은 역할은 사람이 불러서 오는 중일 때만 기다리고, 아니면 PC의 AI가 바로 대신한다
-        else st.engine = any(have) or coalesce(st.topic, '') not in ('의견','조사','토의') and (coalesce((select e.say from public.steps e where e.job_id = jb.id and e.say <> '' order by e.seq desc limit 1), jb.request) ~ '(급하|급해|급한|급히|당장|지금 바로)' or not exists (
+        else st.engine = any(have) or coalesce(st.topic, '') not in ('의견','조사','토의','이어서') and (coalesce((select e.say from public.steps e where e.job_id = jb.id and e.say <> '' order by e.seq desc limit 1), jb.request) ~ '(급하|급해|급한|급히|당장|지금 바로)' or not exists (
           select 1 from public.devices v where v.workspace_id = st.workspace_id and v.visit > 0 and st.engine = any(v.engines)
             and v.called_at > now() - interval '10 minutes' and v.last_seen < v.called_at)) end
     order by (st.kind = 'gather'), jb.at, st.seq, st.id limit 1;
@@ -1144,7 +1178,7 @@ begin
   end if;
 
   -- 빠진 것이 있으면 사람에게 넘기기 전에 팀에게 먼저 부탁한다
-  if s.kind in ('work','report') and coalesce(s.topic, '') not in ('의견','조사','토의') and j.asks < 4 and cardinality(have) > 0 then
+  if s.kind in ('work','report') and coalesce(s.topic, '') not in ('의견','조사','토의','이어서') and j.asks < 4 and cardinality(have) > 0 then
     select string_agg(q.n || ' (' || q.d || ')', ', ' order by q.o) into team from (
       select name n, left(duties, 60) d, sort o from public.roles where workspace_id = ws.id and enabled and key <> 'leader' and key is distinct from s.role_key
       union all select name, '자기가 해온 업무를 앎', 100 + sort from public.ais where workspace_id = ws.id and enabled and key <> eng) q;
@@ -1212,7 +1246,7 @@ begin
       || E'\n공유자료, 네가 아는 것, 네가 쓸 수 있는 방법으로 직접 찾거나 만들어서 바로 쓸 수 있게 답한다. 부탁한 것만 1500자 이내로 쓴다. 확인한 것과 추측을 나누고 어디서 찾았는지 적는다.'
       || E'\n구할 수 없으면 없다고 분명히 쓰고, 대신 쓸 수 있는 방법을 하나 제안한다. 지어내지 않는다.';
   else
-    p := p || E'\n## 네가 할 일\n' || s.instruction || case when coalesce(s.topic, '') in ('의견','조사','토의') then '' else E'\n결과물만 쓴다.' || case when exists (select 1 from public.steps e where e.job_id = s.job_id and e.seq > s.seq and e.status = 'queued') then ' 다음 담당이 알아야 할 점이 있으면 끝에 짧게 적는다.' else '' end end || help
+    p := p || E'\n## 네가 할 일\n' || s.instruction || case when coalesce(s.topic, '') in ('의견','조사','토의','이어서') then '' else E'\n결과물만 쓴다.' || case when exists (select 1 from public.steps e where e.job_id = s.job_id and e.seq > s.seq and e.status = 'queued') then ' 다음 담당이 알아야 할 점이 있으면 끝에 짧게 적는다.' else '' end end || help
       || E'\n다음 업무에도 쓸 새로운 사실이나 결정을 알게 됐을 때만, 맨 끝에 "[공유] 한 문장" 형식으로 최대 3줄 적는다. 이미 기준에 있는 내용, 추측, 고객 개인정보는 적지 않는다.';
   end if;
 
@@ -1281,7 +1315,7 @@ begin
   end if;
 
   -- 의견을 못 낸 AI가 있으면 기다리지 않고 다음 AI에게 넘어간다
-  if s.topic in ('의견','조사','토의') and s.role_key is null and (p_state = 'limit' or p_state <> 'ok' and s.tries >= 2) then
+  if s.topic in ('의견','조사','토의','이어서') and s.role_key is null and (p_state = 'limit' or p_state <> 'ok' and s.tries >= 2) then
     update public.steps set status = 'skipped', finished_at = now() where id = s.id;
     insert into public.messages (workspace_id, job_id, kind, body) values (s.workspace_id, j.id, 'system',
       s.speaker || case when p_state = 'limit' then '는 사용 한도가 차서' else '는 오류가 나서' end || ' 의견을 못 들었어요.');
@@ -1429,7 +1463,7 @@ begin
     update public.steps set status = 'done', output = o, files = p_files, finished_at = now() where id = s.id;
 
     -- 부탁이 있으면 부탁받은 AI의 답을 먼저 받고, 부탁한 AI가 이어서 완성한다
-    if s.kind in ('work','report') and coalesce(s.topic, '') not in ('의견','조사','토의') and j.asks < 4 and (select count(*) from public.steps where job_id = j.id and seq >= t0 and kind <> 'bid') < 16 then
+    if s.kind in ('work','report') and coalesce(s.topic, '') not in ('의견','조사','토의','이어서') and j.asks < 4 and (select count(*) from public.steps where job_id = j.id and seq >= t0 and kind <> 'bid') < 16 then
       for rq in select trim(both ' @*' from m[1]) nm, left(trim(m[2]), 1000) what
           from regexp_matches(o, '^[\s>*-]*\[요청\]\**\s*([^:：\n]{1,30})[:：]\s*(\S[^\n]*)$', 'gn') m limit 2 loop
         exit when j.asks + n >= 4;
@@ -1466,7 +1500,7 @@ begin
       return 'ok';
     end if;
     -- 직접 멘션한 답과 최종 보고만 단톡방에 올린다. 중간 결과는 업무 카드에 있다
-    if s.kind = 'report' or s.topic in ('의견','조사','토의') and s.role_key is null or not exists (select 1 from public.steps where job_id = j.id and kind = 'plan' and seq >= t0) then
+    if s.kind = 'report' or s.topic in ('의견','조사','토의','이어서') and s.role_key is null or not exists (select 1 from public.steps where job_id = j.id and kind = 'plan' and seq >= t0) then
       insert into public.messages (workspace_id, job_id, kind, speaker, engine, body, files)
         values (s.workspace_id, j.id, 'ai', s.speaker, s.ran_on, o, public.x_outs(j.id, case when s.kind = 'report' then t0 else s.seq end));
     end if;
