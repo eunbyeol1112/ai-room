@@ -378,7 +378,7 @@ revoke all on public.bells from anon, authenticated;
 -- 저장소 버전. 업데이트 파일마다 하나씩 올린다
 create function public.x_ver() returns int
 language sql stable set search_path = '' as $$
-  select 17;
+  select 18;
 $$;
 
 -- 업무 하나의 내용: 단톡방 전체 화면과 업무별 화면이 같이 쓴다
@@ -1496,7 +1496,7 @@ begin
     if s.kind = 'ask' then
       select speaker into tn from public.steps where job_id = j.id and kind in ('work','report') and seq < s.seq order by seq desc limit 1;
       insert into public.messages (workspace_id, job_id, kind, speaker, engine, body) values (s.workspace_id, j.id, 'ai', s.speaker, s.ran_on,
-        '@' || coalesce(tn, '팀장') || ' ' || case when char_length(o) > 900 then left(o, 900) || E'…\n\n나머지는 업무 카드에 있어요.' else o end);
+        '@' || coalesce(tn, '팀장') || ' ' || o);
       return 'ok';
     end if;
     -- 직접 멘션한 답과 최종 보고만 단톡방에 올린다. 중간 결과는 업무 카드에 있다
